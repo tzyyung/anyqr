@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +36,7 @@ import tw.aidaris.anyqr.data.db.ScanEntity
 fun InboxScreen(
     viewModel: InboxViewModel = hiltViewModel(),
     onShowAsQr: (java.util.UUID) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
@@ -61,6 +63,9 @@ fun InboxScreen(
                 actions = {
                     IconButton(onClick = { saveLauncher.launch("anyqr-export.csv") }) {
                         Icon(Icons.Filled.IosShare, contentDescription = "匯出 CSV")
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "設定")
                     }
                 },
             )

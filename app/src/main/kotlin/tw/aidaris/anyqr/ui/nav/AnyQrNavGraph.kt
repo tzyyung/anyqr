@@ -24,6 +24,7 @@ import androidx.navigation.navDeepLink
 import tw.aidaris.anyqr.ui.inbox.InboxScreen
 import tw.aidaris.anyqr.ui.mycard.MyCardScreen
 import tw.aidaris.anyqr.ui.scanner.ScannerScreen
+import tw.aidaris.anyqr.ui.settings.SettingsScreen
 import tw.aidaris.anyqr.ui.showqr.ShowQrScreen
 import tw.aidaris.anyqr.ui.tags.TagDetailScreen
 import tw.aidaris.anyqr.ui.tags.TagsScreen
@@ -34,6 +35,7 @@ object Routes {
     const val INBOX = "inbox"
     const val TAGS = "tags"
     const val MY_CARD = "mycard"
+    const val SETTINGS = "settings"
     const val TAG_DETAIL = "tag/{tagId}"
     const val SHOW_QR = "showqr/{scanId}"
     fun tagDetail(tagId: UUID) = "tag/$tagId"
@@ -86,7 +88,13 @@ fun AnyQrNavGraph() {
         ) {
             composable(Routes.SCANNER) { ScannerScreen() }
             composable(Routes.INBOX) {
-                InboxScreen(onShowAsQr = { id -> nav.navigate(Routes.showQr(id)) })
+                InboxScreen(
+                    onShowAsQr = { id -> nav.navigate(Routes.showQr(id)) },
+                    onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                )
+            }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(onBack = { nav.popBackStack() })
             }
             composable(Routes.TAGS) {
                 TagsScreen(onOpenTag = { id -> nav.navigate(Routes.tagDetail(id)) })
