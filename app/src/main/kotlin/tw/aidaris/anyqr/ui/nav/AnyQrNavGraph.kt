@@ -2,6 +2,7 @@ package tw.aidaris.anyqr.ui.nav
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContactPage
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -21,6 +22,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
 import tw.aidaris.anyqr.ui.inbox.InboxScreen
+import tw.aidaris.anyqr.ui.mycard.MyCardScreen
 import tw.aidaris.anyqr.ui.scanner.ScannerScreen
 import tw.aidaris.anyqr.ui.showqr.ShowQrScreen
 import tw.aidaris.anyqr.ui.tags.TagDetailScreen
@@ -31,6 +33,7 @@ object Routes {
     const val SCANNER = "scanner"
     const val INBOX = "inbox"
     const val TAGS = "tags"
+    const val MY_CARD = "mycard"
     const val TAG_DETAIL = "tag/{tagId}"
     const val SHOW_QR = "showqr/{scanId}"
     fun tagDetail(tagId: UUID) = "tag/$tagId"
@@ -66,6 +69,12 @@ fun AnyQrNavGraph() {
                         icon = { Icon(Icons.Filled.LocalOffer, null) },
                         label = { Text("標籤") },
                     )
+                    NavigationBarItem(
+                        selected = current == Routes.MY_CARD,
+                        onClick = { nav.navigate(Routes.MY_CARD) },
+                        icon = { Icon(Icons.Filled.ContactPage, null) },
+                        label = { Text("我的卡") },
+                    )
                 }
             }
         },
@@ -82,6 +91,7 @@ fun AnyQrNavGraph() {
             composable(Routes.TAGS) {
                 TagsScreen(onOpenTag = { id -> nav.navigate(Routes.tagDetail(id)) })
             }
+            composable(Routes.MY_CARD) { MyCardScreen() }
             composable(
                 Routes.TAG_DETAIL,
                 arguments = listOf(navArgument("tagId") { type = NavType.StringType }),
