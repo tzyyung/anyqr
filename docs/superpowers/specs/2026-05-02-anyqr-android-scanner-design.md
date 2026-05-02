@@ -13,7 +13,9 @@ A native Android QR / barcode scanner for personal use. The motivating use case:
 So anyqr is fundamentally a **personal scan diary** organized by semantic category (用餐 / 上課 / 工作 / 收集 / ...). The core capabilities:
 
 - **Camera scan**: continuous live scanning. Detected → quick tag picker pops up at the bottom → tap one → done. One-tap categorization.
-- **Image scan**: pick a QR image from device storage (someone sent it via LINE / saved screenshot / etc.) → decode → same tag picker → store. Single or multiple images at once.
+- **Image scan**: pick a QR image from device storage (someone sent it via LINE / saved screenshot / photo of a paper ticket) → decode → same tag picker → store. Single or multiple images at once. The original image is copied to app-private storage and linked to the scan, so it can be re-displayed later (see 票卷 use case below).
+- **Show as QR**: any scan in the inbox can be re-displayed as a fullscreen QR for a machine to scan back (e.g., re-using a saved ticket / boarding pass). Defaults to a freshly regenerated clean QR; falls back to the saved original image if the regenerated one doesn't read.
+- **My Card**: a one-screen vCard generator (name / company / title / phone / email / website / address). Stores one personal card; tap to show fullscreen for others to scan; export as PNG for sharing in chat apps.
 - **(Stretch) Share-in**: register share intent so other apps can "share image to anyqr" for decoding.
 - Skip the picker → scan goes into "未分類" inbox; tag later in batch.
 - Wrong tag? Long-press in Inbox to fix.
@@ -36,7 +38,7 @@ Reference, don't copy-paste. Both are MIT/public-domain so attributing in `THIRD
 
 - Public Play Store / F-Droid release in v1 (sideload signed APK; could revisit later).
 - Multi-user / cross-device sync.
-- QR code **generation**.
+- A general-purpose QR generator UI (text/URL/Wi-Fi/etc.). Generation **is** in scope but only for two specific flows: (a) regenerating a previously-scanned code for display, and (b) the My Card vCard. No "create arbitrary QR" form.
 - Cloud integrations (Google Sheets, Notion, webhooks). Data leaves the device only via explicit user-initiated CSV export.
 - Background scanning / scheduled scans.
 - URL-based auto-categorization (menu URLs are unreliable; a one-tap tag pick is faster and clearer).
@@ -56,7 +58,9 @@ This serves the dining log (scan menu → tap [用餐]), event check-in (long-pr
 
 - **Language / UI:** Kotlin, Jetpack Compose, Material 3
 - **Camera / decode:** CameraX, ML Kit Barcode Scanning (on-device, no network)
-- **Persistence:** Room (entities), DataStore Preferences (active tag id, settings)
+- **QR generation:** `com.google.zxing:core` (pure Java, on-device) — used for re-display and My Card only
+- **Persistence:** Room (entities), DataStore Preferences (active tag id, settings, My Card profile)
+- **Image storage:** app-private files dir for scan-source image copies; URI stored in `Scan.image_uri`
 - **DI:** Hilt
 - **Min SDK:** 26 (Android 8.0)
 - **Target SDK:** 35 (Android 15)
@@ -78,10 +82,11 @@ Single-activity app, Compose Navigation. MVVM with three layers:
 Scan
   id           : UUID (PK)
   raw_text     : String
-  format       : Enum (QR_CODE, EAN_13, CODE_128, ...)        -- ML Kit barcode format
-  parsed_type  : Enum (URL, VCARD, WIFI, EMAIL, PHONE, GEO, TEXT)
+  format       : Enum (QR_CODE, EAN_13, CODE_128, AZTEC, ...) -- ML Kit barcode format
+  parsed_type  : Enum (URL, VCARD, WIFI, EMAIL, PHONE, GEO, TEXT, TICKET_TOKEN, ...)
   parsed_data  : String? (JSON; structured fields per type)
   note         : String?
+  image_uri    : String?       -- app-private file URI for the source image (image-scan path always; camera-scan path optional)
   created_at   : Instant
 
 Tag
@@ -108,6 +113,7 @@ Active tag id lives in DataStore, not in the DB. On first launch, four default t
 | 上課 | `課程:\n分數:\n心得:` |
 | 工作 | `內容:\n結果:` |
 | 收集 | `來源:\n備註:` |
+| 票卷 | `用途:\n地點:\n日期時間:\n座位:` |
 
 User can rename / delete / add tags, and edit each tag's `note_template` from the tag detail screen.
 
@@ -116,16 +122,18 @@ User can rename / delete / add tags, and edit each tag's `note_template` from th
 | Component | Responsibility |
 |---|---|
 | `ScannerController` | CameraX setup, preview binding, ImageAnalysis pipeline, torch / focus controls |
-| `ImageScanner` | Decodes a static `Uri` (or list of `Uri`s) from PhotoPicker / share intent via ML Kit's `InputImage.fromFilePath`; emits the same `ParsedScan` events as camera flow |
+| `ImageScanner` | Decodes a static `Uri` (or list of `Uri`s) from PhotoPicker / share intent via ML Kit's `InputImage.fromFilePath`; copies source image to app-private storage; emits the same `ParsedScan` events as camera flow |
 | `ScanDecoder` | Wraps ML Kit `BarcodeScanner`; converts `Barcode` → typed `ParsedScan` |
 | `DuplicateDetector` | Given `(raw_text, tag_id)`, queries `ScanTag` + tag's `duplicate_window_seconds` to decide if duplicate |
-| `ScanRepository` | CRUD for scans + tags + scan-tag links; date-grouped query for Inbox |
+| `ScanRepository` | CRUD for scans + tags + scan-tag links; date-grouped query for Inbox; manages associated image files |
 | `TagRepository` | CRUD for tags |
 | `Exporter` | Produces CSV byte stream from a query result; writes via SAF `OutputStream` |
+| `QrEncoder` | Wraps ZXing core; generates a `Bitmap` QR for given `raw_text` (and format hint when relevant) |
+| `MyCardStore` | Reads / writes My Card profile (DataStore); produces vCard 3.0 text for `QrEncoder` |
 
 ## Screens (Compose Navigation)
 
-Bottom nav: **Scanner**, **Inbox**, **Tags**. A settings icon in the top app bar opens Settings.
+Bottom nav (4 destinations): **Scanner**, **Inbox**, **Tags**, **My Card**. A settings icon in the top app bar opens Settings. **Show as QR** is a fullscreen overlay reachable from any scan in Inbox or from My Card.
 
 ### Scanner
 
@@ -145,7 +153,7 @@ Bottom nav: **Scanner**, **Inbox**, **Tags**. A settings icon in the top app bar
 
 - Reverse-chronological list, **grouped by date** (sticky headers: 今天 / 昨天 / 5/1 / 4/28 / ...).
 - Each row: type icon, truncated content **or note (if present, prefer the note since it's what the user wrote)**, tag chips, time-of-day.
-- Tap row → detail bottom sheet (full content, copy, open URL, **edit note**, delete). Edit-note opens a multi-line text field; if the scan's primary tag has a `note_template` and the note is empty, the template is pre-filled (one tap to clear).
+- Tap row → detail bottom sheet (full content, copy, open URL, **edit note**, **show as QR**, delete). Edit-note opens a multi-line text field; if the scan's primary tag has a `note_template` and the note is empty, the template is pre-filled (one tap to clear).
 - Long-press → multi-select toolbar: **Add tag**, **Remove tag**, **Delete**, **Export selected**.
 - Filters at top: search (raw_text or note contains), filter by tag, filter by parsed_type, date range.
 
@@ -155,10 +163,24 @@ Bottom nav: **Scanner**, **Inbox**, **Tags**. A settings icon in the top app bar
 - Tap tag → tag detail (filtered scan list, date-grouped, plus actions: **Set active**, **Export all**, **Rename**, **Delete**, **Edit dedup window**, **Edit note template**).
 - FAB: **New tag**.
 
+### My Card
+
+- Single form: 姓名 / 公司 / 職稱 / 電話 / Email / 網址 / 地址.
+- Persisted to DataStore. Editable any time.
+- Big "Show" button at the bottom → opens **Show as QR** with the generated vCard 3.0 payload.
+- Overflow: **Save as PNG** (writes a 1024×1024 PNG via SAF for sharing in chat apps).
+
+### Show as QR (fullscreen overlay)
+
+- Reached from a scan's detail sheet OR from My Card.
+- Background black, QR centered, brightness boosted to max, screen-on flag set, status/nav bars hidden.
+- Bottom toggle (when applicable): **重新產生** (default) ↔ **顯示原圖** (only enabled if `image_uri` exists).
+- Top right: copy raw text, share, close.
+
 ### Settings
 
 - Default duplicate window for new tags.
-- Clear all data (with confirmation).
+- Clear all data (with confirmation; warns about saved scan images).
 - About / open-source licenses (auto-generated from dependencies + manual `THIRD_PARTY.md` for reference projects).
 
 ## CSV export
@@ -185,6 +207,10 @@ JSON export is deferred — CSV covers the dining-log review use case (spreadshe
 | Inbox / Tags | Room write fails | Snackbar + log; effectively impossible on local DB |
 | Export | SAF write fails | Snackbar with error message |
 | Export | User cancels SAF picker | Silent return |
+| Show as QR | Regenerated QR fails (raw text not encodable as standard QR) | Auto-fallback to original image if available; else snackbar `"無法重新顯示，沒有原圖可用"` |
+| Show as QR | No `image_uri` AND regen fails | Disable the screen; show error |
+| My Card | Empty card → tap Show | Form validation: at least 姓名 required; otherwise dialog `"請至少填入姓名"` |
+| Image storage | App-private dir write fails (disk full) | Save scan record without image; snackbar `"圖片儲存失敗，僅保留 QR 內容"` |
 
 ## Testing strategy
 
@@ -193,26 +219,30 @@ JSON export is deferred — CSV covers the dining-log review use case (spreadshe
 | `ScanDecoder` | Unit tests with hand-crafted `Barcode` test doubles for each parsed_type |
 | `DuplicateDetector` | Unit tests with in-memory clock and fake `ScanTag` entries |
 | `Exporter` | Unit tests asserting CSV byte output (RFC 4180 escaping cases) |
+| `QrEncoder` | Unit tests on bitmap dimensions + decode-roundtrip (encode then ML Kit decode → same content) |
+| `MyCardStore` vCard generation | Unit tests asserting RFC vCard 3.0 escaping for fields with special chars |
 | Repositories | Integration tests against in-memory Room |
 | ViewModels | Test with fake repositories; assert StateFlow emissions via Turbine |
 | `ScannerController`, `ImageScanner`, ML Kit integration | Manual QA — instrumented integration not worth the effort at v1 |
 
 ## Implementation order (MVP-first)
 
-Each step lands a working build on the device. Sequence designed so the dining-log use case is usable at the earliest possible step.
+Each step lands a working build on the device. Sequence designed so the dining-log loop is usable at step 4, and each subsequent step adds one self-contained capability.
 
 1. **Scaffold** — Compose project, Hilt, Room, CameraX, ML Kit dependencies; one `Scanner` screen showing camera preview.
 2. **Decode + insert** — wire ML Kit, store every scan into Room with timestamp; transient snackbar with content. (No tags yet.) Already useful: scan menu QRs, they get logged.
 3. **Inbox screen** — list of scans, date-grouped (sticky headers 今天 / 昨天 / 5/1 / ...). Read-only.
-4. **Note editing** — tap a scan in Inbox, edit note in bottom sheet (multi-line) → core dining-log loop complete (scan, then later write what you ate). Note template comes in step 5 with tags.
-5. **Tags** — Tag CRUD screen; seed defaults (用餐 / 上課 / 工作 / 收集) with note templates on first run; tag detail allows editing template.
+4. **Note editing** — tap a scan in Inbox, edit note in bottom sheet (multi-line) → core dining-log loop complete.
+5. **Tags** — Tag CRUD screen; seed defaults (用餐 / 上課 / 工作 / 收集 / 票卷) with note templates; tag detail allows editing template.
 6. **Tag picker on Scanner** — bottom chip bar appears after each detect; tap to tag; auto-dismiss → 未分類. Long-press chip = set active tag.
-7. **Image scan** — gallery icon → PhotoPicker → decode 1 or N images → tag picker just like camera scan.
+7. **Image scan + image storage** — gallery icon → PhotoPicker → decode 1 or N images → tag picker. Source image copied to app-private dir; URI saved on `Scan`.
 8. **Duplicate detection** — per-tag window, edge flash + distinct beep on dupes.
 9. **CSV export** — Inbox multi-select + tag-scoped export via SAF.
-10. **Filters / Tag detail** — search, filter by tag/type, date range; tag detail with filtered list and per-tag actions.
-11. **Polish** — settings (default dedup window, clear data), app icon, app name, 繁中 strings sweep.
-12. **(Stretch) Share-in intent** — register `ACTION_SEND` with image MIME so other apps can share to anyqr.
+10. **Show as QR** — ZXing dependency; fullscreen overlay reachable from scan detail; brightness max, regenerated QR + 顯示原圖 toggle. Covers the ticket re-display use case.
+11. **My Card** — fourth bottom nav; vCard form + DataStore persistence; uses Show-as-QR overlay; **Save as PNG** via SAF.
+12. **Filters / Tag detail polish** — search, filter by tag/type, date range; tag detail with filtered list and per-tag actions.
+13. **App polish** — settings (default dedup window, clear data), app icon, app name, 繁中 strings sweep.
+14. **(Stretch) Share-in intent** — register `ACTION_SEND` with image MIME so other apps can share to anyqr for decoding.
 
 ## Open questions
 
@@ -226,11 +256,13 @@ None blocking v1. Items deferred:
 
 - Cloud sync between devices
 - Google Sheets / Notion / Airtable / webhook integrations (clean re-add path: a `SyncQueueEntry` table + per-tag destination + WorkManager worker; not in v1)
-- Barcode generation
+- General-purpose QR generator UI (only re-display + My Card vCard are generated)
 - Public release of the app
 - Widget / quick-tile entry points
 - Wearable companion
 - URL-based restaurant auto-detection
+- OCR of physical tickets (only QR / barcode decode)
+- Encrypted ticket payload special handling — if a code doesn't re-display correctly via regenerated QR, user falls back to original image
 
 ## Reference reading plan (retroactive learning)
 
