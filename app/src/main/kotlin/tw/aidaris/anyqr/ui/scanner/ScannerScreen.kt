@@ -12,7 +12,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
@@ -122,22 +125,22 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                     Modifier.fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.35f)),
                 )
-                Box(Modifier.align(Alignment.BottomCenter)) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.85f),
-                        modifier = Modifier.padding(bottom = 88.dp),
-                    ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                ) {
+                    Surface(color = Color.Black.copy(alpha = 0.85f)) {
                         Text(
                             text = "已掃到，選擇分類：${(state.lastRawText ?: "").take(40)}",
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
+                    Spacer(Modifier.height(8.dp))
                     TagPickerBar(
                         tags = state.tags,
                         onPick = viewModel::applyTagToPending,
                         onSkip = viewModel::dismissPending,
-                        modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
             }
