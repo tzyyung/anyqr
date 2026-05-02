@@ -172,17 +172,26 @@ class InboxViewModel @Inject constructor(
             s.rawText.startsWith("**") && parser.parseRightItems(s.rawText).isNotEmpty()
         }
 
+        // Pre-pass: for each kept left invoice, claim its right-QR mates and remember
+        // them in a map. Done BEFORE the row-building iteration so order doesn't matter.
+        val matesPerLeft = mutableMapOf<UUID, List<ScanEntity>>()
+        for (left in leftWithInvoice.map { it.first }) {
+            if (left.id in consumed) continue
+            val leftMs = left.createdAt.toEpochMilli()
+            val mates = rightCandidates.filter { right ->
+                right.id !in consumed &&
+                    kotlin.math.abs(right.createdAt.toEpochMilli() - leftMs) <= windowMs
+            }
+            mates.forEach { consumed += it.id }
+            matesPerLeft[left.id] = mates
+        }
+
         val rows = mutableListOf<InboxRow>()
         for (scan in scans) {
             if (scan.id in consumed) continue
             val asLeft = parser.parseLeft(scan.rawText)
             if (asLeft != null) {
-                val leftMs = scan.createdAt.toEpochMilli()
-                val mates = rightCandidates.filter { right ->
-                    right.id !in consumed &&
-                        kotlin.math.abs(right.createdAt.toEpochMilli() - leftMs) <= windowMs
-                }
-                mates.forEach { consumed += it.id }
+                val mates = matesPerLeft[scan.id].orEmpty()
                 val mergedItemsDistinct = mates
                     .flatMap { parser.parseRightItems(it.rawText) }
                     .distinctBy { it.name }
