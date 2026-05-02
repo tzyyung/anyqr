@@ -22,6 +22,7 @@ import androidx.navigation.navArgument
 import tw.aidaris.anyqr.ui.inbox.InboxScreen
 import tw.aidaris.anyqr.ui.scanner.ScannerScreen
 import tw.aidaris.anyqr.ui.showqr.ShowQrScreen
+import tw.aidaris.anyqr.ui.tags.TagDetailScreen
 import tw.aidaris.anyqr.ui.tags.TagsScreen
 import java.util.UUID
 
@@ -29,7 +30,9 @@ object Routes {
     const val SCANNER = "scanner"
     const val INBOX = "inbox"
     const val TAGS = "tags"
+    const val TAG_DETAIL = "tag/{tagId}"
     const val SHOW_QR = "showqr/{scanId}"
+    fun tagDetail(tagId: UUID) = "tag/$tagId"
     fun showQr(scanId: UUID) = "showqr/$scanId"
 }
 
@@ -57,7 +60,7 @@ fun AnyQrNavGraph() {
                         label = { Text("收件匣") },
                     )
                     NavigationBarItem(
-                        selected = current == Routes.TAGS,
+                        selected = current == Routes.TAGS || current?.startsWith("tag/") == true,
                         onClick = { nav.navigate(Routes.TAGS) },
                         icon = { Icon(Icons.Filled.LocalOffer, null) },
                         label = { Text("標籤") },
@@ -75,7 +78,18 @@ fun AnyQrNavGraph() {
             composable(Routes.INBOX) {
                 InboxScreen(onShowAsQr = { id -> nav.navigate(Routes.showQr(id)) })
             }
-            composable(Routes.TAGS) { TagsScreen() }
+            composable(Routes.TAGS) {
+                TagsScreen(onOpenTag = { id -> nav.navigate(Routes.tagDetail(id)) })
+            }
+            composable(
+                Routes.TAG_DETAIL,
+                arguments = listOf(navArgument("tagId") { type = NavType.StringType }),
+            ) {
+                TagDetailScreen(
+                    onBack = { nav.popBackStack() },
+                    onShowAsQr = { id -> nav.navigate(Routes.showQr(id)) },
+                )
+            }
             composable(
                 Routes.SHOW_QR,
                 arguments = listOf(navArgument("scanId") { type = NavType.StringType }),

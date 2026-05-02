@@ -1,6 +1,7 @@
 package tw.aidaris.anyqr.ui.tags
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -30,7 +31,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-fun TagsScreen(viewModel: TagsViewModel = hiltViewModel()) {
+fun TagsScreen(
+    viewModel: TagsViewModel = hiltViewModel(),
+    onOpenTag: (java.util.UUID) -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showCreate by remember { mutableStateOf(false) }
 
@@ -49,6 +53,7 @@ fun TagsScreen(viewModel: TagsViewModel = hiltViewModel()) {
                     },
                     headlineContent = { Text(row.tag.name) },
                     supportingContent = { Text("${row.scanCount} scans") },
+                    modifier = Modifier.clickable { onOpenTag(row.tag.id) },
                 )
             }
         }
