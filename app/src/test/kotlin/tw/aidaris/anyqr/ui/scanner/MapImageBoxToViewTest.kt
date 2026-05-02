@@ -25,41 +25,58 @@ class MapImageBoxToViewTest {
     }
 
     @Test
-    fun rotation90_landscapeImageToPortraitView_putsLeftTopAtRightTop() {
-        // Raw image is 2000 wide × 1000 tall (landscape sensor).
-        // Box at (left=100, top=200, right=200, bottom=400) in raw image.
-        // After rotating 90° CW the image becomes 1000 wide × 2000 tall (portrait).
-        // The original (left=100, top=200) maps to (rotW - 200, 100) = (800, 100) post-rotate.
-        // The original (right=200, bottom=400) maps to (rotW - 400, 200) = (600, 200) post-rotate.
-        // So rotated box = (left=600, top=100, right=800, bottom=200) in 1000×2000 space.
-        // PreviewView is also 1000×2000 → no scaling, no offset.
+    fun rotation90_uprightSpaceJustScales() {
+        // Box arrives in upright (rotated) coords already (480×640 portrait).
+        // View is 480×640 — no scaling needed.
+        // Sensor frame was 640×480 landscape (rawW=640, rawH=480).
         val r = mapImageBoxToView(
             100f, 200f, 200f, 400f,
-            rawW = 2000, rawH = 1000,
+            rawW = 640, rawH = 480,
             rotation = 90,
-            viewW = 1000, viewH = 2000,
+            viewW = 480, viewH = 640,
         )
-        assertThat(r.left).isWithin(0.5f).of(600f)
-        assertThat(r.top).isWithin(0.5f).of(100f)
-        assertThat(r.right).isWithin(0.5f).of(800f)
-        assertThat(r.bottom).isWithin(0.5f).of(200f)
+        assertThat(r.left).isWithin(0.5f).of(100f)
+        assertThat(r.top).isWithin(0.5f).of(200f)
+        assertThat(r.right).isWithin(0.5f).of(200f)
+        assertThat(r.bottom).isWithin(0.5f).of(400f)
     }
 
     @Test
-    fun fillCenterCropsLongAxisEvenly() {
-        // Rotated image is 1000×2000 (post-90°). View is 800×2000 — narrower.
-        // FILL_CENTER picks scale = max(800/1000, 2000/2000) = max(0.8, 1.0) = 1.0
-        // So display = 1000×2000, view = 800×2000 → crop 100 px on left and 100 on right.
-        // Box at (left=600, top=100, right=800, bottom=200) → view: (500, 100, 700, 200).
+    fun rotation90_fillCenterCropsWidth() {
+        // Sensor frame 640×480, rotation 90 → upright 480×640.
+        // View is 360×640 — narrower.
+        // FILL_CENTER scale = max(360/480, 640/640) = 1.0
+        // Display = 480×640, view = 360×640 → crop 60 px on each side.
+        // Box at upright (200, 300, 280, 380) → view: (140, 300, 220, 380).
         val r = mapImageBoxToView(
-            100f, 200f, 200f, 400f,
-            rawW = 2000, rawH = 1000,
+            200f, 300f, 280f, 380f,
+            rawW = 640, rawH = 480,
             rotation = 90,
-            viewW = 800, viewH = 2000,
+            viewW = 360, viewH = 640,
         )
-        assertThat(r.left).isWithin(0.5f).of(500f)
-        assertThat(r.top).isWithin(0.5f).of(100f)
-        assertThat(r.right).isWithin(0.5f).of(700f)
-        assertThat(r.bottom).isWithin(0.5f).of(200f)
+        assertThat(r.left).isWithin(0.5f).of(140f)
+        assertThat(r.top).isWithin(0.5f).of(300f)
+        assertThat(r.right).isWithin(0.5f).of(220f)
+        assertThat(r.bottom).isWithin(0.5f).of(380f)
+    }
+
+    @Test
+    fun rotation90_actualPhoneNumbersFromLog() {
+        // From real device log: raw=(197,303,283,386), rawDims=640x480, rot=90, view=1080x1926
+        // upright = 480×640
+        // scale = max(1080/480, 1926/640) = max(2.25, 3.009) = 3.009
+        // dispW = 1444, dispH = 1926; offsetX = 182, offsetY = 0
+        // view = (197*3.009 - 182, 303*3.009 - 0, 283*3.009 - 182, 386*3.009 - 0)
+        //      = (411, 912, 670, 1162)
+        val r = mapImageBoxToView(
+            197f, 303f, 283f, 386f,
+            rawW = 640, rawH = 480,
+            rotation = 90,
+            viewW = 1080, viewH = 1926,
+        )
+        assertThat(r.left).isWithin(2f).of(411f)
+        assertThat(r.top).isWithin(2f).of(912f)
+        assertThat(r.right).isWithin(2f).of(670f)
+        assertThat(r.bottom).isWithin(2f).of(1162f)
     }
 }

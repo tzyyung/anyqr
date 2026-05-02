@@ -68,12 +68,12 @@ class ScannerController(
                 val candidates = barcodes.filter { !it.rawValue.isNullOrEmpty() }
                 if (candidates.isEmpty()) return@addOnSuccessListener
 
-                // After rotation, "image space" is what the user sees orientation-wise.
+                // ML Kit returns boxes already rotated to upright orientation.
                 val rotated = rotation == 90 || rotation == 270
-                val rotW = if (rotated) rawH else rawW
-                val rotH = if (rotated) rawW else rawH
-                val cx = rotW / 2f
-                val cy = rotH / 2f
+                val uprightW = if (rotated) rawH else rawW
+                val uprightH = if (rotated) rawW else rawH
+                val cx = uprightW / 2f
+                val cy = uprightH / 2f
                 val target = candidates.minBy { b ->
                     val box = b.boundingBox
                     if (box == null) Float.MAX_VALUE
@@ -83,17 +83,25 @@ class ScannerController(
                 val viewBox = target.boundingBox?.let { box ->
                     val pv = previewView
                     if (pv == null || pv.width == 0 || pv.height == 0) null
-                    else mapImageBoxToView(
-                        rawLeft = box.left.toFloat(),
-                        rawTop = box.top.toFloat(),
-                        rawRight = box.right.toFloat(),
-                        rawBottom = box.bottom.toFloat(),
-                        rawW = rawW,
-                        rawH = rawH,
-                        rotation = rotation,
-                        viewW = pv.width,
-                        viewH = pv.height,
-                    )
+                    else {
+                        val mapped = mapImageBoxToView(
+                            rawLeft = box.left.toFloat(),
+                            rawTop = box.top.toFloat(),
+                            rawRight = box.right.toFloat(),
+                            rawBottom = box.bottom.toFloat(),
+                            rawW = rawW,
+                            rawH = rawH,
+                            rotation = rotation,
+                            viewW = pv.width,
+                            viewH = pv.height,
+                        )
+                        android.util.Log.d(
+                            "anyqr.box",
+                            "raw=${box} rawDims=${rawW}x${rawH} rot=$rotation " +
+                                "view=${pv.width}x${pv.height} -> mapped=$mapped"
+                        )
+                        mapped
+                    }
                 }
                 onBarcode(DetectedBarcode(target.toInput(), viewBox))
             }
@@ -108,9 +116,14 @@ class ScannerController(
 }
 
 /**
- * Map a bounding box from raw ImageProxy pixel coordinates to PreviewView pixel coordinates.
- * Handles 0/90/180/270 sensor rotation and PreviewView's default FILL_CENTER scale type
- * (uniform-scale-to-fill, then center-crop). Back camera only — no horizontal mirror.
+ * Map a bounding box from ML Kit's rotated-upright image coordinates to PreviewView pixel
+ * coordinates. ML Kit already rotates the box to be relative to the upright orientation
+ * (per InputImage.fromMediaImage docs), so the only thing left is FILL_CENTER scale+crop.
+ *
+ * `rawW`/`rawH` are the raw ImageProxy dimensions (sensor frame). After rotation the
+ * "upright" image dimensions swap when rotation is 90/270.
+ *
+ * Back camera only — no horizontal mirror.
  */
 internal fun mapImageBoxToView(
     rawLeft: Float, rawTop: Float, rawRight: Float, rawBottom: Float,
@@ -118,28 +131,21 @@ internal fun mapImageBoxToView(
     rotation: Int,
     viewW: Int, viewH: Int,
 ): RectF {
-    // Step 1: rotate the box around the image center so the resulting coords match
-    // the orientation the user sees in PreviewView.
-    val (rotW, rotH, rotated) = when (rotation) {
-        90 -> Triple(rawH, rawW, RectF(rawH - rawBottom, rawLeft, rawH - rawTop, rawRight))
-        180 -> Triple(rawW, rawH, RectF(rawW - rawRight, rawH - rawBottom, rawW - rawLeft, rawH - rawTop))
-        270 -> Triple(rawH, rawW, RectF(rawTop, rawW - rawRight, rawBottom, rawW - rawLeft))
-        else -> Triple(rawW, rawH, RectF(rawLeft, rawTop, rawRight, rawBottom))
-    }
+    val rotated = rotation == 90 || rotation == 270
+    val uprightW = if (rotated) rawH else rawW
+    val uprightH = if (rotated) rawW else rawH
 
-    // Step 2: FILL_CENTER scale (cover) — the larger of width/height ratios wins,
-    // then we crop the overflow equally on both sides of the longer axis.
-    val scale = max(viewW.toFloat() / rotW, viewH.toFloat() / rotH)
-    val dispW = rotW * scale
-    val dispH = rotH * scale
+    val scale = max(viewW.toFloat() / uprightW, viewH.toFloat() / uprightH)
+    val dispW = uprightW * scale
+    val dispH = uprightH * scale
     val offsetX = (dispW - viewW) / 2f
     val offsetY = (dispH - viewH) / 2f
 
     return RectF(
-        rotated.left * scale - offsetX,
-        rotated.top * scale - offsetY,
-        rotated.right * scale - offsetX,
-        rotated.bottom * scale - offsetY,
+        rawLeft * scale - offsetX,
+        rawTop * scale - offsetY,
+        rawRight * scale - offsetX,
+        rawBottom * scale - offsetY,
     )
 }
 
