@@ -169,13 +169,14 @@ fun InboxScreen(
     }
 
     openScan?.let { s ->
-        // If this scan was the left QR of a merged invoice, find its row to pull merged items.
         val rowForOpen = state.sections
             .flatMap { it.rows }
             .firstOrNull { it.scan.id == s.id }
         ScanDetailSheet(
             scan = s,
             extraRightItems = rowForOpen?.mergedRightItems.orEmpty(),
+            extraScansInSession = (rowForOpen?.mergedRightScans.orEmpty() +
+                rowForOpen?.mergedOtherScans.orEmpty()),
             onDismiss = { openScan = null },
             onSaveNote = viewModel::updateNote,
             onDelete = viewModel::delete,

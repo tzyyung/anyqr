@@ -52,6 +52,7 @@ fun ScanDetailSheet(
     onShowAsQr: (UUID) -> Unit = {},
     onTogglePin: (UUID, Boolean) -> Unit = { _, _ -> },
     extraRightItems: List<tw.aidaris.anyqr.data.decode.EInvoiceItem> = emptyList(),
+    extraScansInSession: List<ScanEntity> = emptyList(),
     sellerVm: SellerLookupViewModel = hiltViewModel(),
 ) {
     val ctx = LocalContext.current
@@ -90,6 +91,21 @@ fun ScanDetailSheet(
                         }
                     },
                 )
+                if (extraScansInSession.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "包含 ${1 + extraScansInSession.size} 個 code（左 QR + ${extraScansInSession.size} 個其他）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    extraScansInSession.forEach { other ->
+                        Text(
+                            "・${other.format}：${other.rawText.take(60)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(12.dp))

@@ -36,6 +36,8 @@ data class InboxRow(
     /** Right-QR scans that are part of the same physical receipt as [scan] (a left QR). */
     val mergedRightScans: List<ScanEntity> = emptyList(),
     val mergedRightItems: List<EInvoiceItem> = emptyList(),
+    /** Other scans (e.g. 1D barcodes) sharing the same sessionId as [scan]. */
+    val mergedOtherScans: List<ScanEntity> = emptyList(),
 )
 data class DateSection(val label: String, val rows: List<InboxRow>)
 data class InboxUiState(
@@ -166,6 +168,8 @@ class InboxViewModel @Inject constructor(
                 val rights = group
                     .filter { it.rawText.startsWith("**") && parser.parseRightItems(it.rawText).isNotEmpty() }
                     .filter { it.id != primary.id }
+                val others = group
+                    .filter { it.id != primary.id && it !in rights }
                 val mergedItems = rights
                     .flatMap { parser.parseRightItems(it.rawText) }
                     .distinctBy { it.name }
@@ -177,6 +181,7 @@ class InboxViewModel @Inject constructor(
                     tags = tagsByScan[primary.id].orEmpty(),
                     mergedRightScans = rights,
                     mergedRightItems = mergedItems,
+                    mergedOtherScans = others,
                 )
             }
 
