@@ -13,18 +13,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import tw.aidaris.anyqr.ui.inbox.InboxScreen
 import tw.aidaris.anyqr.ui.scanner.ScannerScreen
+import tw.aidaris.anyqr.ui.showqr.ShowQrScreen
 import tw.aidaris.anyqr.ui.tags.TagsScreen
+import java.util.UUID
 
 object Routes {
     const val SCANNER = "scanner"
     const val INBOX = "inbox"
     const val TAGS = "tags"
+    const val SHOW_QR = "showqr/{scanId}"
+    fun showQr(scanId: UUID) = "showqr/$scanId"
 }
 
 @Composable
@@ -32,35 +38,51 @@ fun AnyQrNavGraph() {
     val nav = rememberNavController()
     val backstack by nav.currentBackStackEntryAsState()
     val current = backstack?.destination?.route ?: Routes.SCANNER
+    val isFullscreen = current?.startsWith("showqr/") == true
 
     Scaffold(
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = current == Routes.SCANNER,
-                    onClick = { nav.navigate(Routes.SCANNER) },
-                    icon = { Icon(Icons.Filled.QrCodeScanner, null) },
-                    label = { Text("掃描") },
-                )
-                NavigationBarItem(
-                    selected = current == Routes.INBOX,
-                    onClick = { nav.navigate(Routes.INBOX) },
-                    icon = { Icon(Icons.Filled.Inbox, null) },
-                    label = { Text("收件匣") },
-                )
-                NavigationBarItem(
-                    selected = current == Routes.TAGS,
-                    onClick = { nav.navigate(Routes.TAGS) },
-                    icon = { Icon(Icons.Filled.LocalOffer, null) },
-                    label = { Text("標籤") },
-                )
+            if (!isFullscreen) {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = current == Routes.SCANNER,
+                        onClick = { nav.navigate(Routes.SCANNER) },
+                        icon = { Icon(Icons.Filled.QrCodeScanner, null) },
+                        label = { Text("掃描") },
+                    )
+                    NavigationBarItem(
+                        selected = current == Routes.INBOX,
+                        onClick = { nav.navigate(Routes.INBOX) },
+                        icon = { Icon(Icons.Filled.Inbox, null) },
+                        label = { Text("收件匣") },
+                    )
+                    NavigationBarItem(
+                        selected = current == Routes.TAGS,
+                        onClick = { nav.navigate(Routes.TAGS) },
+                        icon = { Icon(Icons.Filled.LocalOffer, null) },
+                        label = { Text("標籤") },
+                    )
+                }
             }
         },
     ) { padding ->
-        NavHost(nav, startDestination = Routes.SCANNER, modifier = Modifier.padding(padding)) {
+        NavHost(
+            nav,
+            startDestination = Routes.SCANNER,
+            modifier = if (isFullscreen) Modifier else Modifier.padding(padding),
+        ) {
             composable(Routes.SCANNER) { ScannerScreen() }
-            composable(Routes.INBOX) { InboxScreen() }
+            composable(Routes.INBOX) {
+                InboxScreen(onShowAsQr = { id -> nav.navigate(Routes.showQr(id)) })
+            }
             composable(Routes.TAGS) { TagsScreen() }
+            composable(
+                Routes.SHOW_QR,
+                arguments = listOf(navArgument("scanId") { type = NavType.StringType }),
+            ) { entry ->
+                val id = UUID.fromString(entry.arguments!!.getString("scanId"))
+                ShowQrScreen(scanId = id, onClose = { nav.popBackStack() })
+            }
         }
     }
 }

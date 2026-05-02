@@ -32,7 +32,10 @@ import tw.aidaris.anyqr.data.db.ScanEntity
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InboxScreen(viewModel: InboxViewModel = hiltViewModel()) {
+fun InboxScreen(
+    viewModel: InboxViewModel = hiltViewModel(),
+    onShowAsQr: (java.util.UUID) -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     var openScan by remember { mutableStateOf<ScanEntity?>(null) }
@@ -91,6 +94,8 @@ fun InboxScreen(viewModel: InboxViewModel = hiltViewModel()) {
             onDismiss = { openScan = null },
             onSaveNote = viewModel::updateNote,
             onDelete = viewModel::delete,
+            onShowAsQr = onShowAsQr,
+            onTogglePin = viewModel::setPinned,
         )
     }
 }

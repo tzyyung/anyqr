@@ -50,6 +50,9 @@ class InboxViewModel @Inject constructor(
 
     fun delete(id: UUID) = viewModelScope.launch { scanRepo.delete(id) }
 
+    fun setPinned(id: UUID, pinned: Boolean) =
+        viewModelScope.launch { scanRepo.setPinned(id, pinned) }
+
     /** Writes all current scans (with their tag names) to the SAF URI. */
     fun exportAllTo(uri: Uri, onDone: (Boolean, String?) -> Unit) {
         viewModelScope.launch {

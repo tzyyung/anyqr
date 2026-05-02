@@ -30,6 +30,8 @@ fun ScanDetailSheet(
     onDismiss: () -> Unit,
     onSaveNote: (UUID, String?) -> Unit,
     onDelete: (UUID) -> Unit,
+    onShowAsQr: (UUID) -> Unit = {},
+    onTogglePin: (UUID, Boolean) -> Unit = { _, _ -> },
 ) {
     var note by remember(scan.id) { mutableStateOf(scan.note ?: "") }
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -46,6 +48,10 @@ fun ScanDetailSheet(
             Spacer(Modifier.height(12.dp))
             Row {
                 TextButton(onClick = { onDelete(scan.id); onDismiss() }) { Text("刪除") }
+                TextButton(onClick = { onTogglePin(scan.id, !scan.pinned) }) {
+                    Text(if (scan.pinned) "取消釘選" else "釘選")
+                }
+                TextButton(onClick = { onShowAsQr(scan.id); onDismiss() }) { Text("顯示成 QR") }
                 Spacer(Modifier.weight(1f))
                 Button(onClick = {
                     onSaveNote(scan.id, note.ifBlank { null })
