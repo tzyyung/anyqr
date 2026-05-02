@@ -85,7 +85,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris -> viewModel.onPickedImages(uris) }
 
-    val controller = remember { ScannerController(onBarcode = viewModel::onBarcode) }
+    val controller = remember { ScannerController(onBarcodes = viewModel::onBarcodes) }
     DisposableEffect(Unit) { onDispose { controller.close() } }
 
     LaunchedEffect(state.message) {

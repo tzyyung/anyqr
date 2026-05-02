@@ -146,7 +146,10 @@ class InboxViewModel @Inject constructor(
         tagsByScan: Map<UUID, List<TagEntity>>,
     ): List<InboxRow> {
         val parser = EInvoiceParser()
-        val windowMs = 5 * 60_000L
+        // 30 minutes covers the realistic gap between scanning a receipt's left QR
+        // and its right QR (e.g. paying first, getting receipt later, scanning at
+        // home). Anything wider risks false positives with unrelated receipts.
+        val windowMs = 30 * 60_000L
         val consumed = mutableSetOf<UUID>()
 
         // First pass: for each invoice number, keep only the earliest left-QR scan;

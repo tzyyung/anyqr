@@ -28,7 +28,8 @@ import kotlin.math.max
 data class DetectedBarcode(val input: BarcodeInput, val viewBox: RectF?)
 
 class ScannerController(
-    private val onBarcode: (DetectedBarcode) -> Unit,
+    /** All decoded barcodes from a single frame; never empty when called. */
+    private val onBarcodes: (List<DetectedBarcode>) -> Unit,
 ) {
     private val executor = Executors.newSingleThreadExecutor()
     private val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().build())
@@ -68,23 +69,11 @@ class ScannerController(
                 val candidates = barcodes.filter { !it.rawValue.isNullOrEmpty() }
                 if (candidates.isEmpty()) return@addOnSuccessListener
 
-                // ML Kit returns boxes already rotated to upright orientation.
-                val rotated = rotation == 90 || rotation == 270
-                val uprightW = if (rotated) rawH else rawW
-                val uprightH = if (rotated) rawW else rawH
-                val cx = uprightW / 2f
-                val cy = uprightH / 2f
-                val target = candidates.minBy { b ->
-                    val box = b.boundingBox
-                    if (box == null) Float.MAX_VALUE
-                    else hypot(box.exactCenterX() - cx, box.exactCenterY() - cy)
-                }
-
-                val viewBox = target.boundingBox?.let { box ->
-                    val pv = previewView
-                    if (pv == null || pv.width == 0 || pv.height == 0) null
-                    else {
-                        val mapped = mapImageBoxToView(
+                val pv = previewView
+                val results = candidates.map { b ->
+                    val viewBox = b.boundingBox?.let { box ->
+                        if (pv == null || pv.width == 0 || pv.height == 0) null
+                        else mapImageBoxToView(
                             rawLeft = box.left.toFloat(),
                             rawTop = box.top.toFloat(),
                             rawRight = box.right.toFloat(),
@@ -95,15 +84,10 @@ class ScannerController(
                             viewW = pv.width,
                             viewH = pv.height,
                         )
-                        android.util.Log.d(
-                            "anyqr.box",
-                            "raw=${box} rawDims=${rawW}x${rawH} rot=$rotation " +
-                                "view=${pv.width}x${pv.height} -> mapped=$mapped"
-                        )
-                        mapped
                     }
+                    DetectedBarcode(b.toInput(), viewBox)
                 }
-                onBarcode(DetectedBarcode(target.toInput(), viewBox))
+                onBarcodes(results)
             }
             .addOnCompleteListener { proxy.close() }
     }

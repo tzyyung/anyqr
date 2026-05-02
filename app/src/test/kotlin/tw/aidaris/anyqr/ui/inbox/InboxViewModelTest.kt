@@ -45,10 +45,13 @@ class InboxViewModelTest {
             ApplicationProvider.getApplicationContext(), AnyQrDatabase::class.java
         ).allowMainThreadQueries().build()
         val repo = ScanRepository(db.scanDao(), db.scanTagDao())
-        val today = Instant.now()
-        val yesterday = today.minusSeconds(60 * 60 * 26)
-        repo.insert(ScanEntity(UUID.randomUUID(), "A", "QR_CODE", "TEXT", null, null, null, false, today))
-        repo.insert(ScanEntity(UUID.randomUUID(), "B", "QR_CODE", "TEXT", null, null, null, false, yesterday))
+        // Anchor "today" at noon to avoid the day-boundary flakiness when the test runs
+        // close to midnight (where now-26h could land 2 calendar days back).
+        val zone = java.time.ZoneId.systemDefault()
+        val todayNoon = java.time.LocalDate.now(zone).atTime(12, 0).atZone(zone).toInstant()
+        val yesterdayNoon = todayNoon.minusSeconds(24 * 60 * 60L)
+        repo.insert(ScanEntity(UUID.randomUUID(), "A", "QR_CODE", "TEXT", null, null, null, false, todayNoon))
+        repo.insert(ScanEntity(UUID.randomUUID(), "B", "QR_CODE", "TEXT", null, null, null, false, yesterdayNoon))
 
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val vm = InboxViewModel(repo, db.scanTagDao(), db.tagDao(), CsvExporter(), ctx)

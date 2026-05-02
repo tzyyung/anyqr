@@ -1,6 +1,7 @@
 package tw.aidaris.anyqr.data.repo
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import tw.aidaris.anyqr.data.db.TagDao
 import tw.aidaris.anyqr.data.db.TagEntity
 import java.time.Instant
@@ -8,10 +9,14 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+const val INVOICE_TAG_NAME = "發票"
+
 @Singleton
 class TagRepository @Inject constructor(private val tagDao: TagDao) {
     fun observeAll(): Flow<List<TagEntity>> = tagDao.observeAll()
     suspend fun byId(id: UUID): TagEntity? = tagDao.byId(id)
+    suspend fun byName(name: String): TagEntity? =
+        tagDao.observeAll().first().firstOrNull { it.name == name }
 
     suspend fun create(name: String, color: Int, dupSeconds: Int, template: String?): UUID {
         val id = UUID.randomUUID()

@@ -57,7 +57,7 @@ class ScannerViewModelTest {
             // Drain initial state and any in-flight init emissions until we see activeTagId == null.
             var seen = awaitItem()
             while (seen.activeTagId != null) seen = awaitItem()
-            vm.onBarcode(DetectedBarcode(BarcodeInput("foo", ScanDecoder.FORMAT_QR_CODE, 1), null))
+            vm.onBarcodes(listOf(DetectedBarcode(BarcodeInput("foo", ScanDecoder.FORMAT_QR_CODE, 1), null)))
             // Wait for the emission that carries pendingScanId.
             var withPending = awaitItem()
             while (withPending.pendingScanId == null) withPending = awaitItem()
@@ -89,7 +89,7 @@ class ScannerViewModelTest {
         vm.state.test {
             var seen = awaitItem()
             while (seen.activeTagId != tagId) seen = awaitItem()
-            vm.onBarcode(DetectedBarcode(BarcodeInput("bar", ScanDecoder.FORMAT_QR_CODE, 1), null))
+            vm.onBarcodes(listOf(DetectedBarcode(BarcodeInput("bar", ScanDecoder.FORMAT_QR_CODE, 1), null)))
             // Confirm a state lands where lastRawText updates but pendingScanId stays null.
             var after = awaitItem()
             while (after.lastRawText != "bar") after = awaitItem()
