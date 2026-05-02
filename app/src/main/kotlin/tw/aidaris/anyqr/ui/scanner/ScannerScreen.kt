@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +39,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -119,12 +122,36 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 
+    var focusIndicator by remember { mutableStateOf<Offset?>(null) }
+    LaunchedEffect(focusIndicator) {
+        if (focusIndicator != null) {
+            delay(900)
+            focusIndicator = null
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         if (hasPermission) {
             AndroidView(
                 factory = { c -> PreviewView(c).also { controller.bind(c, owner, it) } },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        controller.focusAt(offset.x, offset.y)
+                        focusIndicator = offset
+                    }
+                },
             )
+
+            focusIndicator?.let { p ->
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = Color.White,
+                        radius = 60f,
+                        center = p,
+                        style = Stroke(width = 4f),
+                    )
+                }
+            }
 
             // Highlight the just-scanned QR with a green box (pixel coords from PreviewView).
             if (state.lastBoxValid) {

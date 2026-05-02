@@ -3,7 +3,9 @@ package tw.aidaris.anyqr.ui.scanner
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.RectF
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
@@ -11,6 +13,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import java.util.concurrent.TimeUnit
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -34,6 +37,7 @@ class ScannerController(
     private val executor = Executors.newSingleThreadExecutor()
     private val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().build())
     private var previewView: PreviewView? = null
+    private var camera: Camera? = null
 
     @SuppressLint("UnsafeOptInUsageError")
     fun bind(ctx: Context, owner: LifecycleOwner, view: PreviewView) {
@@ -50,8 +54,23 @@ class ScannerController(
                     ia.setAnalyzer(executor) { proxy -> onAnalyze(proxy) }
                 }
             provider.unbindAll()
-            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+            camera = provider.bindToLifecycle(
+                owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis,
+            )
         }, ContextCompat.getMainExecutor(ctx))
+    }
+
+    /** Tap-to-focus at a PreviewView pixel coordinate. */
+    fun focusAt(viewX: Float, viewY: Float) {
+        val pv = previewView ?: return
+        val cam = camera ?: return
+        val factory = pv.meteringPointFactory
+        val point = factory.createPoint(viewX, viewY)
+        val action = FocusMeteringAction.Builder(
+            point,
+            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+        runCatching { cam.cameraControl.startFocusAndMetering(action) }
     }
 
     private fun onAnalyze(proxy: ImageProxy) {
@@ -93,6 +112,7 @@ class ScannerController(
     }
 
     fun close() {
+        camera = null
         previewView = null
         executor.shutdown()
         scanner.close()
