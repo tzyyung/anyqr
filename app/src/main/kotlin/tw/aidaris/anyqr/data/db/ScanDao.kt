@@ -51,4 +51,7 @@ interface ScanDao {
 
     @Query("UPDATE scans SET sessionId = :sessionId WHERE id IN (:ids)")
     suspend fun setSessionForIds(ids: List<UUID>, sessionId: String)
+
+    @Query("UPDATE scans SET parsedData = :json WHERE id = :id")
+    suspend fun updateParsedData(id: UUID, json: String?)
 }

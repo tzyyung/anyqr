@@ -53,6 +53,7 @@ fun ScanDetailSheet(
     onTogglePin: (UUID, Boolean) -> Unit = { _, _ -> },
     extraRightItems: List<tw.aidaris.anyqr.data.decode.EInvoiceItem> = emptyList(),
     extraScansInSession: List<ScanEntity> = emptyList(),
+    onSetPaperPeriod: (UUID, String) -> Unit = { _, _ -> },
     sellerVm: SellerLookupViewModel = hiltViewModel(),
     lotteryVm: LotteryViewModel = hiltViewModel(),
 ) {
@@ -134,8 +135,10 @@ fun ScanDetailSheet(
                 )
             } else if (isPaperInvoice) {
                 PaperInvoiceCard(
+                    scanId = scan.id,
                     number = scan.rawText,
                     periodCode = paperPeriodCode,
+                    onSetPeriod = onSetPaperPeriod,
                     vm = lotteryVm,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -365,12 +368,16 @@ private fun kv(k: String, v: String) {
 
 @Composable
 private fun PaperInvoiceCard(
+    scanId: UUID,
     number: String,
     periodCode: String?,
+    onSetPeriod: (UUID, String) -> Unit,
     vm: LotteryViewModel,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val invoiceWithDash = if (number.length == 10) "${number.substring(0, 2)}-${number.substring(2)}" else number
+    var showPeriodPicker by remember { mutableStateOf(false) }
+
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth(),
@@ -382,18 +389,25 @@ private fun PaperInvoiceCard(
                 Text("發票號碼：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(invoiceWithDash, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             }
-            if (periodCode != null) {
-                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
-                    Text("期別：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(formatPeriod(periodCode), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)
+                    .clickable { showPeriodPicker = true },
+            ) {
+                Text("期別：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (periodCode != null) formatPeriod(periodCode) else "點此選擇",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (periodCode == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
             }
             Spacer(Modifier.height(8.dp))
             androidx.compose.material3.OutlinedButton(
                 onClick = {
                     if (periodCode != null) vm.check(invoiceWithDash, periodCode)
+                    else showPeriodPicker = true
                 },
-                enabled = !state.checking && periodCode != null,
+                enabled = !state.checking,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 when {
@@ -401,12 +415,72 @@ private fun PaperInvoiceCard(
                     state.ntdWon != null && state.ntdWon!! > 0 -> Text("🎉 中獎 NT$ ${state.ntdWon}")
                     state.ntdWon != null -> Text("未中獎")
                     state.errorMessage != null -> Text(state.errorMessage!!)
-                    periodCode == null -> Text("缺期別資訊，無法對獎")
+                    periodCode == null -> Text("選擇期別 → 對獎")
                     else -> Text("對統一發票中獎號碼")
                 }
             }
         }
     }
+
+    if (showPeriodPicker) {
+        PeriodPickerDialog(
+            current = periodCode,
+            onPick = { selectedCode ->
+                onSetPeriod(scanId, selectedCode)
+                showPeriodPicker = false
+                vm.check(invoiceWithDash, selectedCode)
+            },
+            onDismiss = { showPeriodPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun PeriodPickerDialog(
+    current: String?,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // List the most recent 12 periods (2 years), newest first.
+    val now = java.time.LocalDate.now()
+    val nowRoc = now.year - 1911
+    val nowMonth = now.monthValue
+    val nowPeriod = (nowMonth + 1) / 2
+    val periods = remember {
+        val list = mutableListOf<String>()
+        var year = nowRoc
+        var period = nowPeriod
+        repeat(12) {
+            list += "%03d%02d".format(year, period)
+            period -= 1
+            if (period < 1) { period = 6; year -= 1 }
+        }
+        list
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("選擇期別") },
+        text = {
+            Column {
+                periods.forEach { code ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { onPick(code) }
+                            .padding(vertical = 12.dp),
+                    ) {
+                        Text(
+                            formatPeriod(code),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (code == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 private fun formatPeriod(code: String): String {

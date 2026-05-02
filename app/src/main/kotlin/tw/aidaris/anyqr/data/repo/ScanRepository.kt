@@ -23,6 +23,7 @@ class ScanRepository @Inject constructor(
     suspend fun delete(id: UUID) = scanDao.delete(id)
     suspend fun updateNote(id: UUID, note: String?) = scanDao.updateNote(id, note)
     suspend fun setPinned(id: UUID, pinned: Boolean) = scanDao.setPinned(id, pinned)
+    suspend fun updateParsedData(id: UUID, json: String?) = scanDao.updateParsedData(id, json)
 
     suspend fun applyTag(scanId: UUID, tagId: UUID, via: String) =
         scanTagDao.insert(ScanTagEntity(scanId, tagId, Instant.now(), via))

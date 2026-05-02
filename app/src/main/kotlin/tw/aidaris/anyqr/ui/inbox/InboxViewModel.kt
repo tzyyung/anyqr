@@ -94,6 +94,11 @@ class InboxViewModel @Inject constructor(
     fun setPinned(id: UUID, pinned: Boolean) =
         viewModelScope.launch { scanRepo.setPinned(id, pinned) }
 
+    fun setPaperInvoicePeriod(scanId: UUID, periodCode: String) = viewModelScope.launch {
+        val json = """{"periodCode":"$periodCode","kind":"paper"}"""
+        scanRepo.updateParsedData(scanId, json)
+    }
+
     fun exportAllTo(uri: Uri, onDone: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
             val ok = runCatching {

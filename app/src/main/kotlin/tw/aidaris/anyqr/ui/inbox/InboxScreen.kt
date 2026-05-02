@@ -182,6 +182,7 @@ fun InboxScreen(
             onDelete = viewModel::delete,
             onShowAsQr = onShowAsQr,
             onTogglePin = viewModel::setPinned,
+            onSetPaperPeriod = viewModel::setPaperInvoicePeriod,
         )
     }
 
