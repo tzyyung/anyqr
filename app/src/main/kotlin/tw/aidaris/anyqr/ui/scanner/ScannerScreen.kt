@@ -3,6 +3,8 @@ package tw.aidaris.anyqr.ui.scanner
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.Toast
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -156,10 +158,22 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                         )
                     }
                     Spacer(Modifier.height(8.dp))
+                    val url = state.pendingUrl
                     TagPickerBar(
                         tags = state.tags,
                         onPick = viewModel::applyTagToPending,
                         onSkip = viewModel::dismissPending,
+                        onOpenUrl = if (url != null) {
+                            {
+                                runCatching {
+                                    ctx.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                                viewModel.dismissPending()
+                            }
+                        } else null,
                     )
                 }
             }

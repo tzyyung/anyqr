@@ -25,6 +25,8 @@ import javax.inject.Inject
 data class ScannerUiState(
     val tags: List<TagEntity> = emptyList(),
     val pendingScanId: UUID? = null,
+    val pendingIsUrl: Boolean = false,
+    val pendingUrl: String? = null,
     val activeTagId: UUID? = null,
     val todayCount: Int = 0,
     val lastRawText: String? = null,
@@ -110,6 +112,7 @@ class ScannerViewModel @Inject constructor(
         scanRepo.insert(scan)
         val active = _state.value.activeTagId
         val flashAt = System.nanoTime()
+        val urlGuess = guessUrl(parsed.rawText)
         if (active != null) {
             val isDup = duplicateDetector.isDuplicate(parsed.rawText, active)
             scanRepo.applyTag(scan.id, active, "AUTO_ACTIVE")
@@ -123,10 +126,23 @@ class ScannerViewModel @Inject constructor(
         } else {
             _state.value = _state.value.copy(
                 pendingScanId = scan.id,
+                pendingIsUrl = urlGuess != null,
+                pendingUrl = urlGuess,
                 lastRawText = parsed.rawText,
                 todayCount = _state.value.todayCount + 1,
                 lastFlashAt = flashAt,
             )
+        }
+    }
+
+    private fun guessUrl(text: String): String? {
+        val t = text.trim()
+        return when {
+            t.startsWith("http://", ignoreCase = true) -> t
+            t.startsWith("https://", ignoreCase = true) -> t
+            // Bare-domain heuristic: contains a dot, no whitespace, no scheme
+            t.matches(Regex("""^[\w-]+(\.[\w-]+)+(/.*)?$""")) -> "https://$t"
+            else -> null
         }
     }
 
@@ -136,7 +152,12 @@ class ScannerViewModel @Inject constructor(
             val raw = scanRepo.byId(scanId)?.rawText
             scanRepo.applyTag(scanId, tagId, "PICKER_AT_SCAN")
             val isDup = raw != null && duplicateDetector.isDuplicate(raw, tagId)
-            _state.value = _state.value.copy(pendingScanId = null, lastDuplicate = isDup)
+            _state.value = _state.value.copy(
+                pendingScanId = null,
+                pendingIsUrl = false,
+                pendingUrl = null,
+                lastDuplicate = isDup,
+            )
         }
     }
 
@@ -148,7 +169,11 @@ class ScannerViewModel @Inject constructor(
         viewModelScope.launch { settings.setActiveTag(tagId) }
 
     fun dismissPending() {
-        _state.value = _state.value.copy(pendingScanId = null)
+        _state.value = _state.value.copy(
+            pendingScanId = null,
+            pendingIsUrl = false,
+            pendingUrl = null,
+        )
     }
 
     fun consumeMessage() {
