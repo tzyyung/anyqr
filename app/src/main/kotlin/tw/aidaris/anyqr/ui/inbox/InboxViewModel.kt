@@ -7,8 +7,10 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -30,6 +32,7 @@ data class InboxRow(val scan: ScanEntity, val tags: List<TagEntity>)
 data class DateSection(val label: String, val rows: List<InboxRow>)
 data class InboxUiState(
     val sections: List<DateSection> = emptyList(),
+    val selectedIds: Set<UUID> = emptySet(),
     val message: String? = null,
 )
 
@@ -42,17 +45,36 @@ class InboxViewModel @Inject constructor(
     @ApplicationContext private val ctx: Context,
 ) : ViewModel() {
 
+    private val selected = MutableStateFlow<Set<UUID>>(emptySet())
+
     val state: StateFlow<InboxUiState> = combine(
         scanRepo.observeAll(),
         scanTagDao.observeAll(),
         tagDao.observeAll(),
-    ) { scans, links, tags ->
+        selected,
+    ) { scans, links, tags, sel ->
         val tagById = tags.associateBy { it.id }
         val tagsByScan: Map<UUID, List<TagEntity>> =
             links.groupBy { it.scanId }
                 .mapValues { (_, list) -> list.mapNotNull { tagById[it.tagId] } }
-        InboxUiState(groupByDay(scans, tagsByScan))
+        InboxUiState(
+            sections = groupByDay(scans, tagsByScan),
+            selectedIds = sel,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
+
+    fun toggleSelection(id: UUID) {
+        selected.value = selected.value.let { cur ->
+            if (cur.contains(id)) cur - id else cur + id
+        }
+    }
+
+    fun clearSelection() { selected.value = emptySet() }
+
+    fun deleteSelected() = viewModelScope.launch {
+        selected.value.forEach { scanRepo.delete(it) }
+        selected.value = emptySet()
+    }
 
     fun updateNote(id: UUID, note: String?) =
         viewModelScope.launch { scanRepo.updateNote(id, note) }

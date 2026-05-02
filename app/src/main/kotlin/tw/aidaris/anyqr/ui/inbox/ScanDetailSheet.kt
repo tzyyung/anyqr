@@ -56,7 +56,11 @@ fun ScanDetailSheet(
     val ctx = LocalContext.current
     var note by remember(scan.id) { mutableStateOf(scan.note ?: "") }
     val openableUrl = remember(scan.rawText) { guessUrl(scan.rawText) }
-    val invoice = remember(scan.rawText) { EInvoiceParser().parseLeft(scan.rawText) }
+    val parser = remember { EInvoiceParser() }
+    val invoice = remember(scan.rawText) { parser.parseLeft(scan.rawText) }
+    val rightItems = remember(scan.rawText) {
+        if (scan.rawText.startsWith("**")) parser.parseRightItems(scan.rawText) else emptyList()
+    }
 
     var renameDialogTaxId by remember { mutableStateOf<String?>(null) }
 
@@ -84,6 +88,35 @@ fun ScanDetailSheet(
                         }
                     },
                 )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "原始 QR 內容",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    scan.rawText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (rightItems.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            "電子發票明細",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        val ntd = NumberFormat.getIntegerInstance(Locale.TAIWAN)
+                        rightItems.forEach { item -> ItemRow(item, ntd) }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(12.dp))

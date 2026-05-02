@@ -1,10 +1,11 @@
 package tw.aidaris.anyqr.ui.inbox
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,9 +23,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,7 +39,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +57,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tw.aidaris.anyqr.data.db.ScanEntity
 import tw.aidaris.anyqr.data.db.TagEntity
+import tw.aidaris.anyqr.data.decode.EInvoiceParser
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -56,7 +65,7 @@ import java.util.Locale
 private val timeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()).withZone(ZoneId.systemDefault())
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun InboxScreen(
     viewModel: InboxViewModel = hiltViewModel(),
@@ -66,6 +75,10 @@ fun InboxScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     var openScan by remember { mutableStateOf<ScanEntity?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    val inSelection = state.selectedIds.isNotEmpty()
+    BackHandler(enabled = inSelection) { viewModel.clearSelection() }
 
     val saveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
@@ -83,17 +96,36 @@ fun InboxScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("收件匣") },
-                actions = {
-                    IconButton(onClick = { saveLauncher.launch("anyqr-export.csv") }) {
-                        Icon(Icons.Filled.IosShare, contentDescription = "匯出 CSV")
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "設定")
-                    }
-                },
-            )
+            if (inSelection) {
+                TopAppBar(
+                    title = { Text("已選 ${state.selectedIds.size}") },
+                    navigationIcon = {
+                        IconButton(onClick = viewModel::clearSelection) {
+                            Icon(Icons.Filled.Close, contentDescription = "取消選取")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showDeleteConfirm = true }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "刪除選取")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    ),
+                )
+            } else {
+                TopAppBar(
+                    title = { Text("收件匣") },
+                    actions = {
+                        IconButton(onClick = { saveLauncher.launch("anyqr-export.csv") }) {
+                            Icon(Icons.Filled.IosShare, contentDescription = "匯出 CSV")
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Filled.Settings, contentDescription = "設定")
+                        }
+                    },
+                )
+            }
         },
     ) { padding ->
         if (state.sections.isEmpty()) {
@@ -122,7 +154,13 @@ fun InboxScreen(
                     items(section.rows, key = { it.scan.id }) { row ->
                         InboxRowItem(
                             row = row,
-                            onClick = { openScan = row.scan },
+                            selected = state.selectedIds.contains(row.scan.id),
+                            inSelection = inSelection,
+                            onClick = {
+                                if (inSelection) viewModel.toggleSelection(row.scan.id)
+                                else openScan = row.scan
+                            },
+                            onLongClick = { viewModel.toggleSelection(row.scan.id) },
                         )
                     }
                 }
@@ -138,6 +176,23 @@ fun InboxScreen(
             onDelete = viewModel::delete,
             onShowAsQr = onShowAsQr,
             onTogglePin = viewModel::setPinned,
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("刪除 ${state.selectedIds.size} 筆掃描？") },
+            text = { Text("此動作無法復原。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteSelected()
+                    showDeleteConfirm = false
+                }) { Text("刪除", color = Color.Red) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
+            },
         )
     }
 }
@@ -168,15 +223,32 @@ private fun SectionHeader(label: String, count: Int) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun InboxRowItem(row: InboxRow, onClick: () -> Unit) {
+private fun InboxRowItem(
+    row: InboxRow,
+    selected: Boolean,
+    inSelection: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     val scan = row.scan
+    val rowBg =
+        if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        else MaterialTheme.colorScheme.surface
+
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        color = rowBg,
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (inSelection) {
+                    SelectionIndicator(selected)
+                    Spacer(Modifier.width(8.dp))
+                }
                 if (scan.pinned) {
                     Icon(
                         Icons.Filled.Star,
@@ -203,12 +275,20 @@ private fun InboxRowItem(row: InboxRow, onClick: () -> Unit) {
 
             Spacer(Modifier.height(6.dp))
 
-            val primary = scan.note?.takeIf { it.isNotBlank() } ?: scan.rawText
-            Text(
-                primary,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 2,
-            )
+            val parser = remember { EInvoiceParser() }
+            val invoice = remember(scan.rawText) { parser.parseLeft(scan.rawText) }
+            val rightItems = remember(scan.rawText) {
+                if (scan.rawText.startsWith("**")) parser.parseRightItems(scan.rawText) else emptyList()
+            }
+
+            val primary = scan.note?.takeIf { it.isNotBlank() } ?: when {
+                invoice != null -> "電子發票 ${invoice.invoiceNumber}　NT$ ${invoice.totalAmountNtd}"
+                rightItems.isNotEmpty() ->
+                    "電子發票明細：${rightItems.joinToString("、") { it.name }}"
+                else -> scan.rawText
+            }
+
+            Text(primary, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
 
             if (scan.note != null && scan.note.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
@@ -223,6 +303,29 @@ private fun InboxRowItem(row: InboxRow, onClick: () -> Unit) {
         HorizontalDivider(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
         )
+    }
+}
+
+@Composable
+private fun SelectionIndicator(selected: Boolean) {
+    val color = if (selected) MaterialTheme.colorScheme.primary
+    else MaterialTheme.colorScheme.outline
+    Surface(
+        color = if (selected) color else Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shape = CircleShape,
+        border = if (selected) null else androidx.compose.foundation.BorderStroke(2.dp, color),
+        modifier = Modifier.size(20.dp),
+    ) {
+        if (selected) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
     }
 }
 
