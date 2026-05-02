@@ -93,9 +93,11 @@ class EInvoiceParser @Inject constructor() {
     private fun extractItemNames(rawLeft: String): List<String> {
         val tail = rawLeft.substringAfter(":", missingDelimiterValue = "").ifEmpty { return emptyList() }
         val fields = tail.split(":")
-        // Header: <encType>:<itemCount>:<encoding> then item triples (name/qty/price)
-        if (fields.size < 4) return emptyList()
-        return fields.drop(3).chunked(3).mapNotNull { it.getOrNull(0) }.filter { it.isNotBlank() }
+        // Per 財政部 spec, the colon section after the verify code is:
+        //   <加密驗證資訊2>:<加密類型>:<品項數>:<編碼方式>:<品名1>:<數量1>:<單價1>:<品名2>:...
+        // So skip 4 header fields, then read items in (name, qty, price) triples.
+        if (fields.size < 5) return emptyList()
+        return fields.drop(4).chunked(3).mapNotNull { it.getOrNull(0) }.filter { it.isNotBlank() }
     }
 
     /** Returns true if the raw text looks like the left QR of a Taiwan e-invoice. */

@@ -9,7 +9,8 @@ class EInvoiceParserTest {
     /**
      * Synthetic but format-correct left QR:
      * AB12345678 1130601 9876 00000064 00000064 00000000 12345678 ABCDABCDABCDABCDABCDABCD
-     * trailing :1:2:1:鉛筆:1:50:橡皮擦:1:14
+     * trailing :**********:1:2:1:鉛筆:1:50:橡皮擦:1:14
+     *   (4-field header: 加密驗證資訊2 / 加密類型 / 品項數 / 編碼方式)
      */
     private val sampleLeft =
         "AB12345678" +              // number
@@ -20,7 +21,7 @@ class EInvoiceParserTest {
             "00000000" +            // no buyer
             "12345678" +            // seller
             "ABCDABCDABCDABCDABCDABCD" +  // 24-char verify
-            ":1:2:1:鉛筆:1:50:橡皮擦:1:14"
+            ":**********:1:2:1:鉛筆:1:50:橡皮擦:1:14"
 
     @Test
     fun parsesLeftHeader() {
@@ -65,5 +66,20 @@ class EInvoiceParserTest {
     @Test
     fun rightWithoutPrefixReturnsEmpty() {
         assertThat(parser.parseRightItemNames("not a right qr")).isEmpty()
+    }
+
+    @Test
+    fun parsesRealRestaurantInvoice() {
+        // Real captured QR from a restaurant receipt. Two items: 招牌料理一 and 招牌料理二
+        val real = "AB1234567811501152507000000E5000000F00000000012345678" +
+            "ABbcJcb1oobyb8Ff4nQNRw==" +
+            ":**********:2:2:1:招牌料理一:1:120:招牌料理二:1:120"
+        val inv = parser.parseLeft(real)!!
+        assertThat(inv.invoiceNumber).isEqualTo("AB-12345678")
+        assertThat(inv.isoDate).isEqualTo("2026-01-15")
+        assertThat(inv.totalAmountNtd).isEqualTo(0xF0L)  // 240
+        assertThat(inv.sellerTaxId).isEqualTo("12345678")
+        assertThat(inv.buyerTaxId).isNull()
+        assertThat(inv.items).containsExactly("招牌料理一", "招牌料理二").inOrder()
     }
 }
