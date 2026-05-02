@@ -308,3 +308,11 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 }
+
+private fun formatPeriodLabel(code: String): String {
+    if (code.length != 5) return code
+    val rocYear = code.substring(0, 3).toIntOrNull() ?: return code
+    val period = code.substring(3, 5).toIntOrNull() ?: return code
+    val startMonth = period * 2 - 1
+    return "${rocYear}年${"%02d".format(startMonth)}-${"%02d".format(startMonth + 1)}月"
+}
