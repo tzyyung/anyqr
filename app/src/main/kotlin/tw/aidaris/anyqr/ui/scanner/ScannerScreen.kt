@@ -204,13 +204,32 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
 
             // Status banner + alignment guide when OCR mode active
             if (state.ocrMode) {
+                val hasNumber = state.ocrBatchNumber != null
+                val hasPeriod = state.ocrBatchPeriodCode != null
+                val complete = hasNumber && hasPeriod
+                val bannerColor = when {
+                    complete -> Color(0xFF2E7D32)              // green = ready
+                    hasNumber || hasPeriod -> Color(0xFFFF6F00) // orange = partial
+                    else -> Color(0xFFFFC107)                   // yellow = waiting
+                }
+                val text = when {
+                    complete ->
+                        "✓ 資料完整：${state.ocrBatchNumber} ・ ${formatPeriodLabel(state.ocrBatchPeriodCode!!)} — 點標籤儲存"
+                    hasNumber && !hasPeriod ->
+                        "✓ 號碼 ${state.ocrBatchNumber} / 對準日期…"
+                    !hasNumber && hasPeriod ->
+                        "✓ 期別 ${formatPeriodLabel(state.ocrBatchPeriodCode!!)} / 對準號碼…"
+                    else ->
+                        "舊發票模式 — 對準字軌+8位數字 與 中華民國X年Y-Z月（已 2x 放大）"
+                }
                 Surface(
-                    color = Color(0xFFFFC107).copy(alpha = 0.95f),
-                    contentColor = Color.Black,
+                    color = bannerColor.copy(alpha = 0.95f),
+                    contentColor = Color.White,
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
                 ) {
                     Text(
-                        "舊發票模式 — 對準字軌+8位數字（已 2x 放大）",
+                        text,
+                        color = Color.White,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }

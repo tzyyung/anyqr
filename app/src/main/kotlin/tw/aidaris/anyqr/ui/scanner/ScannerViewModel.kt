@@ -45,6 +45,10 @@ data class ScannerUiState(
     val lastBoxValid: Boolean = false,
     val message: String? = null,
     val ocrMode: Boolean = false,
+    /** First invoice number captured in this OCR batch — for status display. */
+    val ocrBatchNumber: String? = null,
+    /** Period code (e.g. "11406") captured in this OCR batch. */
+    val ocrBatchPeriodCode: String? = null,
 )
 
 @HiltViewModel
@@ -189,6 +193,8 @@ class ScannerViewModel @Inject constructor(
             pendingScanIds = emptyList(),
             pendingCount = 0,
             accumulating = false,
+            ocrBatchNumber = null,
+            ocrBatchPeriodCode = null,
         )
     }
 
@@ -235,6 +241,13 @@ class ScannerViewModel @Inject constructor(
                     val parsedJson = effectivePeriod?.let {
                         """{"periodCode":"$it","kind":"paper"}"""
                     } ?: """{"kind":"paper"}"""
+                    // Track for status display
+                    if (_state.value.ocrBatchNumber == null) {
+                        _state.value = _state.value.copy(ocrBatchNumber = match.number)
+                    }
+                    if (effectivePeriod != null && _state.value.ocrBatchPeriodCode == null) {
+                        _state.value = _state.value.copy(ocrBatchPeriodCode = effectivePeriod)
+                    }
                     val scan = ScanEntity(
                         id = UUID.randomUUID(),
                         rawText = match.number,
@@ -257,6 +270,11 @@ class ScannerViewModel @Inject constructor(
                         todayCount = _state.value.todayCount + 1,
                     )
                 }
+            }
+
+            // Update status state if this frame has a period (regardless of new matches)
+            if (framePeriodCode != null && _state.value.ocrBatchPeriodCode == null) {
+                _state.value = _state.value.copy(ocrBatchPeriodCode = framePeriodCode)
             }
 
             // Backfill period onto existing paper-invoice scans in this batch
