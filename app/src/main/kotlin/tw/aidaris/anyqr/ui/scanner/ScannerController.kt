@@ -1,66 +1,87 @@
 package tw.aidaris.anyqr.ui.scanner
 
+import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Rect
-import android.graphics.RectF
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.mlkit.vision.MlKitAnalyzer
-import androidx.camera.view.LifecycleCameraController
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import tw.aidaris.anyqr.data.decode.BarcodeInput
 import java.util.concurrent.Executors
+import kotlin.math.hypot
 
 class ScannerController(
-    /** Called for each accepted detection with its bounding box in PreviewView coordinates. */
-    private val onBarcode: (BarcodeInput, RectF?) -> Unit,
+    /**
+     * Called for each accepted detection. The [centerOffset] is normalised to [-1, 1]
+     * relative to the image center on the analysis frame's longer axis — useful only as
+     * a "how centered was the QR?" heuristic. Currently unused by the screen, kept for
+     * potential future cropping/zoom logic.
+     */
+    private val onBarcode: (BarcodeInput) -> Unit,
 ) {
     private val executor = Executors.newSingleThreadExecutor()
     private val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().build())
-    private var controller: LifecycleCameraController? = null
 
+    @SuppressLint("UnsafeOptInUsageError")
     fun bind(ctx: Context, owner: LifecycleOwner, view: PreviewView) {
-        val mainExecutor = ContextCompat.getMainExecutor(ctx)
-        val analyzer = MlKitAnalyzer(
-            listOf(scanner),
-            ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED,
-            mainExecutor,
-        ) { result ->
-            val barcodes = result.getValue(scanner) ?: return@MlKitAnalyzer
-            // Pick the largest detected barcode in the frame — that's almost always the one
-            // the user is aiming at.
-            val target = barcodes
-                .filter { !it.rawValue.isNullOrEmpty() }
-                .maxByOrNull { it.boundingBox?.area() ?: 0 }
-                ?: return@MlKitAnalyzer
-            val rectF = target.boundingBox?.let {
-                RectF(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat())
+        val providerFuture = ProcessCameraProvider.getInstance(ctx)
+        providerFuture.addListener({
+            val provider = providerFuture.get()
+            val preview = Preview.Builder().build().also {
+                it.surfaceProvider = view.surfaceProvider
             }
-            onBarcode(target.toInput(), rectF)
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build().also { ia ->
+                    ia.setAnalyzer(executor) { proxy -> onAnalyze(proxy) }
+                }
+            provider.unbindAll()
+            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+        }, ContextCompat.getMainExecutor(ctx))
+    }
+
+    private fun onAnalyze(proxy: ImageProxy) {
+        val media = proxy.image
+        if (media == null) {
+            proxy.close()
+            return
         }
-        val c = LifecycleCameraController(ctx).apply {
-            cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-            setImageAnalysisAnalyzer(executor, analyzer)
-            bindToLifecycle(owner)
-        }
-        controller = c
-        view.controller = c
+        val rotation = proxy.imageInfo.rotationDegrees
+        val img = InputImage.fromMediaImage(media, rotation)
+        scanner.process(img)
+            .addOnSuccessListener { barcodes ->
+                val candidates = barcodes.filter { !it.rawValue.isNullOrEmpty() }
+                if (candidates.isEmpty()) return@addOnSuccessListener
+                // Pick the barcode whose box center is closest to the image center.
+                // Image axes after rotation: width = (rotation in 90/270) ? proxy.height : proxy.width.
+                val rotated = rotation == 90 || rotation == 270
+                val w = if (rotated) proxy.height else proxy.width
+                val h = if (rotated) proxy.width else proxy.height
+                val cx = w / 2f
+                val cy = h / 2f
+                val target = candidates.minBy { b ->
+                    val box = b.boundingBox
+                    if (box == null) Float.MAX_VALUE
+                    else hypot(box.exactCenterX() - cx, box.exactCenterY() - cy)
+                }
+                onBarcode(target.toInput())
+            }
+            .addOnCompleteListener { proxy.close() }
     }
 
     fun close() {
-        controller?.unbind()
-        controller = null
         executor.shutdown()
         scanner.close()
     }
 }
-
-private fun Rect.area(): Int = width().toLong().times(height().toLong()).toInt().coerceAtLeast(0)
 
 internal fun Barcode.toInput(): BarcodeInput {
     val structured: BarcodeInput.Structured? = when (valueType) {

@@ -29,11 +29,6 @@ data class ScannerUiState(
     val todayCount: Int = 0,
     val lastRawText: String? = null,
     val lastFlashAt: Long = 0L,        // monotonic; rendered as a quick green flash
-    val lastBoxLeft: Float = 0f,
-    val lastBoxTop: Float = 0f,
-    val lastBoxRight: Float = 0f,
-    val lastBoxBottom: Float = 0f,
-    val lastBoxValid: Boolean = false,
     val message: String? = null,
     val lastDuplicate: Boolean = false,
 )
@@ -68,23 +63,18 @@ class ScannerViewModel @Inject constructor(
         }
     }
 
-    fun onBarcode(input: BarcodeInput, box: android.graphics.RectF? = null) {
+    fun onBarcode(input: BarcodeInput) {
         // Hard gate: while a scan is awaiting tag selection, ignore the camera entirely.
         if (_state.value.pendingScanId != null) return
 
         val now = System.currentTimeMillis()
         val raw = input.rawText
-        // Same-content cooldown: 8 seconds. Different-content debounce: 800 ms.
         val cooldown = if (raw == lastSameContent) 8_000L else 800L
         if (now - lastSameContentMillis < cooldown) return
         lastSameContentMillis = now
         lastSameContent = raw
 
-        viewModelScope.launch { saveScan(input, imageUri = null, box = box) }
-    }
-
-    fun clearBox() {
-        _state.value = _state.value.copy(lastBoxValid = false)
+        viewModelScope.launch { saveScan(input, imageUri = null) }
     }
 
     fun onPickedImages(uris: List<Uri>) {
@@ -95,7 +85,7 @@ class ScannerViewModel @Inject constructor(
                 val storedUri = runCatching { imageStore.importImage(uri) }.getOrNull()
                 val barcodes = imageScanner.scan(uri)
                 if (barcodes.isEmpty()) return@forEach
-                barcodes.forEach { input -> saveScan(input, imageUri = storedUri, box = null) }
+                barcodes.forEach { input -> saveScan(input, imageUri = storedUri) }
                 successCount++
             }
             if (successCount == 0) {
@@ -104,7 +94,7 @@ class ScannerViewModel @Inject constructor(
         }
     }
 
-    private suspend fun saveScan(input: BarcodeInput, imageUri: String?, box: android.graphics.RectF?) {
+    private suspend fun saveScan(input: BarcodeInput, imageUri: String?) {
         val parsed = decoder.decode(input)
         val scan = ScanEntity(
             id = UUID.randomUUID(),
@@ -120,7 +110,6 @@ class ScannerViewModel @Inject constructor(
         scanRepo.insert(scan)
         val active = _state.value.activeTagId
         val flashAt = System.nanoTime()
-        val boxValid = box != null
         if (active != null) {
             val isDup = duplicateDetector.isDuplicate(parsed.rawText, active)
             scanRepo.applyTag(scan.id, active, "AUTO_ACTIVE")
@@ -128,11 +117,6 @@ class ScannerViewModel @Inject constructor(
                 lastRawText = parsed.rawText,
                 todayCount = _state.value.todayCount + 1,
                 lastFlashAt = flashAt,
-                lastBoxLeft = box?.left ?: 0f,
-                lastBoxTop = box?.top ?: 0f,
-                lastBoxRight = box?.right ?: 0f,
-                lastBoxBottom = box?.bottom ?: 0f,
-                lastBoxValid = boxValid,
                 lastDuplicate = isDup,
                 message = parsed.rawText.take(50),
             )
@@ -142,11 +126,6 @@ class ScannerViewModel @Inject constructor(
                 lastRawText = parsed.rawText,
                 todayCount = _state.value.todayCount + 1,
                 lastFlashAt = flashAt,
-                lastBoxLeft = box?.left ?: 0f,
-                lastBoxTop = box?.top ?: 0f,
-                lastBoxRight = box?.right ?: 0f,
-                lastBoxBottom = box?.bottom ?: 0f,
-                lastBoxValid = boxValid,
             )
         }
     }

@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Icon
@@ -36,7 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -45,6 +45,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlin.math.min
 
 @Composable
 fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
@@ -70,7 +71,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
     ) { uris -> viewModel.onPickedImages(uris) }
 
     val controller = remember {
-        ScannerController(onBarcode = { input, box -> viewModel.onBarcode(input, box) })
+        ScannerController(onBarcode = viewModel::onBarcode)
     }
     DisposableEffect(Unit) { onDispose { controller.close() } }
 
@@ -85,21 +86,12 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         if (state.lastDuplicate) { delay(500); viewModel.clearDuplicate() }
     }
 
-    // Brief green confirmation flash on every accepted scan.
     var flashVisible by remember { mutableStateOf(false) }
     LaunchedEffect(state.lastFlashAt) {
         if (state.lastFlashAt != 0L) {
             flashVisible = true
             delay(280)
             flashVisible = false
-        }
-    }
-
-    // Auto-clear the bounding box overlay 1.5s after it appears (or sooner if user picks).
-    LaunchedEffect(state.lastFlashAt, state.pendingScanId) {
-        if (state.lastBoxValid && state.pendingScanId == null) {
-            delay(1500)
-            viewModel.clearBox()
         }
     }
 
@@ -110,31 +102,21 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Draw bounding box around the just-detected barcode.
-            if (state.lastBoxValid) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val pad = 12f
-                    val left = state.lastBoxLeft - pad
-                    val top = state.lastBoxTop - pad
-                    val w = (state.lastBoxRight - state.lastBoxLeft) + 2f * pad
-                    val h = (state.lastBoxBottom - state.lastBoxTop) + 2f * pad
-                    if (w > 0f && h > 0f) {
-                        drawRect(
-                            color = Color(0xFF00E676),
-                            topLeft = Offset(left, top),
-                            size = Size(w, h),
-                            style = Stroke(width = 6f),
-                        )
-                        drawRect(
-                            color = Color(0xFF00E676).copy(alpha = 0.15f),
-                            topLeft = Offset(left, top),
-                            size = Size(w, h),
-                        )
-                    }
-                }
+            // Center reticle: tells user "aim here". Pulses green for ~280ms after a scan.
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val side = min(size.width, size.height) * 0.55f
+                val left = (size.width - side) / 2f
+                val top = (size.height - side) / 2f
+                val color = if (flashVisible) Color(0xFF00E676) else Color.White.copy(alpha = 0.55f)
+                val strokeW = if (flashVisible) 8f else 4f
+                // Four L-shaped corner brackets so we don't obscure the QR.
+                val arm = side * 0.18f
+                drawCornerBracket(Offset(left, top), arm, color, strokeW, true, true)
+                drawCornerBracket(Offset(left + side, top), arm, color, strokeW, false, true)
+                drawCornerBracket(Offset(left, top + side), arm, color, strokeW, true, false)
+                drawCornerBracket(Offset(left + side, top + side), arm, color, strokeW, false, false)
             }
 
-            // Top-left: today counter (white-on-translucent for readability over preview).
             Surface(
                 color = Color.Black.copy(alpha = 0.5f),
                 modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
@@ -157,7 +139,6 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 Icon(Icons.Filled.Image, contentDescription = "從圖片選取", tint = Color.White)
             }
 
-            // Pending scan: tag picker bar above bottom nav, with a scrim under it for prominence.
             if (state.pendingScanId != null) {
                 Box(
                     Modifier.fillMaxSize()
@@ -183,16 +164,14 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
-            // Green flash overlay for successful scan
             AnimatedVisibility(
                 visible = flashVisible,
                 enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                Box(Modifier.fillMaxSize().background(Color.Green.copy(alpha = 0.18f)))
+                Box(Modifier.fillMaxSize().background(Color.Green.copy(alpha = 0.10f)))
             }
 
-            // Red flash for duplicates
             AnimatedVisibility(
                 visible = state.lastDuplicate,
                 enter = fadeIn(), exit = fadeOut(),
@@ -204,4 +183,41 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             Text("需要相機權限", modifier = Modifier.align(Alignment.Center))
         }
     }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCornerBracket(
+    corner: Offset,
+    armLen: Float,
+    color: Color,
+    strokeWidth: Float,
+    isLeft: Boolean,
+    isTop: Boolean,
+) {
+    val xSign = if (isLeft) 1f else -1f
+    val ySign = if (isTop) 1f else -1f
+    drawLine(
+        color = color,
+        start = corner,
+        end = corner.copy(x = corner.x + xSign * armLen),
+        strokeWidth = strokeWidth,
+    )
+    drawLine(
+        color = color,
+        start = corner,
+        end = corner.copy(y = corner.y + ySign * armLen),
+        strokeWidth = strokeWidth,
+    )
+}
+
+@Suppress("unused") // kept for future use if a real bbox transform lands
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDebugRect(
+    rect: androidx.compose.ui.geometry.Rect,
+    color: Color,
+) {
+    drawRect(
+        color = color,
+        topLeft = Offset(rect.left, rect.top),
+        size = Size(rect.width, rect.height),
+        style = Stroke(width = 4f),
+    )
 }
