@@ -20,4 +20,7 @@ interface ScanTagDao {
 
     @Query("SELECT tagId FROM scan_tags WHERE scanId IN (:scanIds)")
     suspend fun tagIdsForScans(scanIds: List<UUID>): List<UUID>
+
+    @Query("SELECT * FROM scan_tags")
+    fun observeAll(): Flow<List<ScanTagEntity>>
 }

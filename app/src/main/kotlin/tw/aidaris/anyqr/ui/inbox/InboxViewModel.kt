@@ -9,14 +9,15 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tw.aidaris.anyqr.data.db.ScanEntity
 import tw.aidaris.anyqr.data.db.ScanTagDao
 import tw.aidaris.anyqr.data.db.TagDao
+import tw.aidaris.anyqr.data.db.TagEntity
 import tw.aidaris.anyqr.data.export.CsvExporter
 import tw.aidaris.anyqr.data.export.ExportRow
 import tw.aidaris.anyqr.data.repo.ScanRepository
@@ -25,7 +26,7 @@ import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 
-data class InboxRow(val scan: ScanEntity)
+data class InboxRow(val scan: ScanEntity, val tags: List<TagEntity>)
 data class DateSection(val label: String, val rows: List<InboxRow>)
 data class InboxUiState(
     val sections: List<DateSection> = emptyList(),
@@ -41,9 +42,17 @@ class InboxViewModel @Inject constructor(
     @ApplicationContext private val ctx: Context,
 ) : ViewModel() {
 
-    val state: StateFlow<InboxUiState> = scanRepo.observeAll()
-        .map { InboxUiState(groupByDay(it)) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
+    val state: StateFlow<InboxUiState> = combine(
+        scanRepo.observeAll(),
+        scanTagDao.observeAll(),
+        tagDao.observeAll(),
+    ) { scans, links, tags ->
+        val tagById = tags.associateBy { it.id }
+        val tagsByScan: Map<UUID, List<TagEntity>> =
+            links.groupBy { it.scanId }
+                .mapValues { (_, list) -> list.mapNotNull { tagById[it.tagId] } }
+        InboxUiState(groupByDay(scans, tagsByScan))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
 
     fun updateNote(id: UUID, note: String?) =
         viewModelScope.launch { scanRepo.updateNote(id, note) }
@@ -53,17 +62,17 @@ class InboxViewModel @Inject constructor(
     fun setPinned(id: UUID, pinned: Boolean) =
         viewModelScope.launch { scanRepo.setPinned(id, pinned) }
 
-    /** Writes all current scans (with their tag names) to the SAF URI. */
     fun exportAllTo(uri: Uri, onDone: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
             val ok = runCatching {
                 val scans = scanRepo.observeAll().first()
-                val scanIdToTagIds = scans.associate { s ->
-                    s.id to scanTagDao.tagIdsForScans(listOf(s.id))
-                }
-                val tagIdToName = tagDao.observeAll().first().associate { it.id to it.name }
+                val links = scanTagDao.observeAll().first()
+                val tags = tagDao.observeAll().first()
+                val tagById = tags.associateBy { it.id }
                 val rows = scans.map { s ->
-                    ExportRow(s, (scanIdToTagIds[s.id] ?: emptyList()).mapNotNull { tagIdToName[it] })
+                    val names = links.filter { it.scanId == s.id }
+                        .mapNotNull { tagById[it.tagId]?.name }
+                    ExportRow(s, names)
                 }
                 withContext(Dispatchers.IO) {
                     ctx.contentResolver.openOutputStream(uri)?.use { exporter.writeTo(rows, it) }
@@ -74,7 +83,10 @@ class InboxViewModel @Inject constructor(
         }
     }
 
-    private fun groupByDay(scans: List<ScanEntity>): List<DateSection> {
+    private fun groupByDay(
+        scans: List<ScanEntity>,
+        tagsByScan: Map<UUID, List<TagEntity>>,
+    ): List<DateSection> {
         val today = LocalDate.now()
         return scans.groupBy { LocalDate.ofInstant(it.createdAt, ZoneId.systemDefault()) }
             .toSortedMap(compareByDescending { it })
@@ -84,7 +96,7 @@ class InboxViewModel @Inject constructor(
                     today.minusDays(1) -> "昨天"
                     else -> "%d/%d".format(day.monthValue, day.dayOfMonth)
                 }
-                DateSection(label, items.map(::InboxRow))
+                DateSection(label, items.map { InboxRow(it, tagsByScan[it.id].orEmpty()) })
             }
     }
 }
