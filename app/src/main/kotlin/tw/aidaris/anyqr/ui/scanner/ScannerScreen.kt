@@ -72,7 +72,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
     val controller = remember {
         ScannerController(
             onBarcodes = viewModel::onBarcodes,
-            onInvoiceNumbers = viewModel::onInvoiceNumbersFromOcr,
+            onPaperInvoices = viewModel::onPaperInvoicesFromOcr,
         )
     }
     DisposableEffect(Unit) {

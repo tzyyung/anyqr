@@ -35,14 +35,21 @@ import kotlin.math.max
  */
 data class DetectedBarcode(val input: BarcodeInput, val viewBox: RectF?)
 
+/**
+ * One paper-invoice candidate extracted from camera OCR: 字軌+8位 number,
+ * plus the lottery period code (民國年期別, e.g. "11406") if the surrounding
+ * text mentioned it.
+ */
+data class PaperInvoiceMatch(val number: String, val periodCode: String?)
+
 class ScannerController(
     /** All decoded barcodes from a single frame; never empty when called. */
     private val onBarcodes: (List<DetectedBarcode>) -> Unit,
     /**
-     * Invoked with each unique 字軌+8位 invoice number found in OCR mode.
-     * Called at most once per ~1.5 s while OCR mode is active.
+     * Invoked with paper invoice numbers found via OCR.
+     * Called at most once per ~700 ms while OCR mode is active.
      */
-    private val onInvoiceNumbers: (List<String>) -> Unit,
+    private val onPaperInvoices: (List<PaperInvoiceMatch>) -> Unit,
 ) {
     private val executor = Executors.newSingleThreadExecutor()
     private val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().build())
@@ -51,7 +58,10 @@ class ScannerController(
     private var camera: Camera? = null
     @Volatile private var ocrMode: Boolean = false
     private var lastOcrAtNanos: Long = 0L
-    private val ocrPattern = Regex("""\b([A-Z]{2})[\s\-]?(\d{8})\b""")
+    private val invoiceNumberPattern = Regex("""\b([A-Z]{2})[\s\-]?(\d{8})\b""")
+    private val periodPattern = Regex(
+        """(?:中華民國|民國)?\s*(\d{2,3})\s*年\s*(\d{1,2})\s*[-－—~～至]\s*(\d{1,2})\s*月"""
+    )
 
     fun setOcrMode(enabled: Boolean) {
         ocrMode = enabled
@@ -144,11 +154,23 @@ class ScannerController(
             lastOcrAtNanos = now
             textRecognizer.process(img)
                 .addOnSuccessListener { result ->
-                    val numbers = ocrPattern.findAll(result.text)
-                        .map { it.groupValues[1] + it.groupValues[2] }
-                        .distinct()
+                    val text = result.text
+                    val periodCode = periodPattern.find(text)?.let { m ->
+                        val rocYear = m.groupValues[1].toIntOrNull()
+                        val startMonth = m.groupValues[2].toIntOrNull()
+                        if (rocYear == null || startMonth == null) null
+                        else "%03d%02d".format(rocYear, (startMonth + 1) / 2)
+                    }
+                    val matches = invoiceNumberPattern.findAll(text)
+                        .map {
+                            PaperInvoiceMatch(
+                                number = it.groupValues[1] + it.groupValues[2],
+                                periodCode = periodCode,
+                            )
+                        }
+                        .distinctBy { it.number }
                         .toList()
-                    if (numbers.isNotEmpty()) onInvoiceNumbers(numbers)
+                    if (matches.isNotEmpty()) onPaperInvoices(matches)
                 }
                 .addOnCompleteListener { proxy.close() }
             return

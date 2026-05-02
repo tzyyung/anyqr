@@ -216,20 +216,22 @@ class ScannerViewModel @Inject constructor(
         _state.value = _state.value.copy(ocrMode = !_state.value.ocrMode)
     }
 
-    /** Live-camera OCR result: ingest each new 字軌+8位 number into the batch. */
-    fun onInvoiceNumbersFromOcr(numbers: List<String>) {
+    /** Live-camera OCR result: ingest each new paper-invoice match into the batch. */
+    fun onPaperInvoicesFromOcr(matches: List<PaperInvoiceMatch>) {
         if (_state.value.pendingScanIds.isNotEmpty() && !_state.value.accumulating) return
-        val novel = numbers.filter { it !in pendingSeenRaws }
+        val novel = matches.filter { it.number !in pendingSeenRaws }
         if (novel.isEmpty()) return
-        novel.forEach { pendingSeenRaws += it }
+        novel.forEach { pendingSeenRaws += it.number }
         viewModelScope.launch {
-            novel.forEach { number ->
+            novel.forEach { match ->
+                val parsedJson = match.periodCode?.let { """{"periodCode":"$it","kind":"paper"}""" }
+                    ?: """{"kind":"paper"}"""
                 val scan = ScanEntity(
                     id = UUID.randomUUID(),
-                    rawText = number,
+                    rawText = match.number,
                     format = ScanFormat.UNKNOWN.name,
                     parsedType = ParsedType.TEXT.name,
-                    parsedData = null,
+                    parsedData = parsedJson,
                     note = null,
                     imageUri = null,
                     pinned = false,
@@ -241,7 +243,7 @@ class ScannerViewModel @Inject constructor(
                     pendingScanIds = _state.value.pendingScanIds + scan.id,
                     pendingCount = _state.value.pendingCount + 1,
                     accumulating = false,
-                    lastRawText = number,
+                    lastRawText = match.number,
                     lastFlashAt = System.nanoTime(),
                     todayCount = _state.value.todayCount + 1,
                 )

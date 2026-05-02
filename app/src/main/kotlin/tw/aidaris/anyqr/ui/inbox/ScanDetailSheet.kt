@@ -64,6 +64,11 @@ fun ScanDetailSheet(
     val rightItems = remember(scan.rawText) {
         if (scan.rawText.startsWith("**")) parser.parseRightItems(scan.rawText) else emptyList()
     }
+    // Paper-invoice scan (from OCR): rawText is a 10-char number, parsedData has kind=paper.
+    val isPaperInvoice = remember(scan.parsedData) { scan.parsedData?.contains("\"kind\":\"paper\"") == true }
+    val paperPeriodCode = remember(scan.parsedData) {
+        Regex("""\"periodCode\":\"(\d{5})\"""").find(scan.parsedData ?: "")?.groupValues?.get(1)
+    }
 
     var renameDialogTaxId by remember { mutableStateOf<String?>(null) }
 
@@ -127,6 +132,15 @@ fun ScanDetailSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            } else if (isPaperInvoice) {
+                PaperInvoiceCard(
+                    number = scan.rawText,
+                    periodCode = paperPeriodCode,
+                    vm = lotteryVm,
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
             } else if (rightItems.isNotEmpty()) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -347,6 +361,60 @@ private fun kv(k: String, v: String) {
         )
         Text(v, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
     }
+}
+
+@Composable
+private fun PaperInvoiceCard(
+    number: String,
+    periodCode: String?,
+    vm: LotteryViewModel,
+) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val invoiceWithDash = if (number.length == 10) "${number.substring(0, 2)}-${number.substring(2)}" else number
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text("紙本發票（OCR）", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+                Text("發票號碼：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(invoiceWithDash, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            }
+            if (periodCode != null) {
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+                    Text("期別：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(formatPeriod(periodCode), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.material3.OutlinedButton(
+                onClick = {
+                    if (periodCode != null) vm.check(invoiceWithDash, periodCode)
+                },
+                enabled = !state.checking && periodCode != null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                when {
+                    state.checking -> Text("查詢中⋯")
+                    state.ntdWon != null && state.ntdWon!! > 0 -> Text("🎉 中獎 NT$ ${state.ntdWon}")
+                    state.ntdWon != null -> Text("未中獎")
+                    state.errorMessage != null -> Text(state.errorMessage!!)
+                    periodCode == null -> Text("缺期別資訊，無法對獎")
+                    else -> Text("對統一發票中獎號碼")
+                }
+            }
+        }
+    }
+}
+
+private fun formatPeriod(code: String): String {
+    if (code.length != 5) return code
+    val rocYear = code.substring(0, 3).toIntOrNull() ?: return code
+    val period = code.substring(3, 5).toIntOrNull() ?: return code
+    val startMonth = period * 2 - 1
+    return "民國 $rocYear 年 ${"%02d".format(startMonth)}-${"%02d".format(startMonth + 1)} 月"
 }
 
 @Composable
