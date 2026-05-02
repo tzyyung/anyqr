@@ -47,6 +47,20 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import tw.aidaris.anyqr.data.decode.EInvoiceParser
+
+private val invoiceParser = EInvoiceParser()
+
+private fun friendlySummary(raw: String?): String {
+    if (raw == null) return ""
+    val left = invoiceParser.parseLeft(raw)
+    if (left != null) return "電子發票 ${left.invoiceNumber}（NT\$ ${left.totalAmountNtd}）"
+    if (raw.startsWith("**")) {
+        val items = invoiceParser.parseRightItems(raw)
+        if (items.isNotEmpty()) return "發票明細：${items.joinToString("、") { it.name }.take(28)}"
+    }
+    return raw.take(40)
+}
 
 @Composable
 fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
@@ -165,7 +179,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 ) {
                     Surface(color = Color.Black.copy(alpha = 0.85f)) {
                         Text(
-                            text = "已掃到，選擇分類：${(state.lastRawText ?: "").take(40)}",
+                            text = "已掃到，選擇分類：${friendlySummary(state.lastRawText)}",
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
