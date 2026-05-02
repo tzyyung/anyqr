@@ -12,6 +12,7 @@ import tw.aidaris.anyqr.data.db.ScanEntity
 import tw.aidaris.anyqr.data.db.TagEntity
 import tw.aidaris.anyqr.data.decode.BarcodeInput
 import tw.aidaris.anyqr.data.decode.ImageScanner
+import tw.aidaris.anyqr.data.decode.EInvoiceParser
 import tw.aidaris.anyqr.data.decode.ScanDecoder
 import tw.aidaris.anyqr.data.duplicate.DuplicateDetector
 import tw.aidaris.anyqr.data.files.ScanImageStore
@@ -49,6 +50,7 @@ class ScannerViewModel @Inject constructor(
     private val imageStore: ScanImageStore,
     private val imageScanner: ImageScanner,
     private val duplicateDetector: DuplicateDetector,
+    private val eInvoiceParser: EInvoiceParser,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ScannerUiState())
@@ -73,8 +75,13 @@ class ScannerViewModel @Inject constructor(
     fun onBarcode(detected: DetectedBarcode) {
         if (_state.value.pendingScanId != null) return
 
-        val now = System.currentTimeMillis()
         val raw = detected.input.rawText
+
+        // Filter out empty e-invoice right QRs (just "**" + padding, no items).
+        // They get scanned constantly because every receipt prints two squares.
+        if (eInvoiceParser.isEmptyRightQr(raw)) return
+
+        val now = System.currentTimeMillis()
         val cooldown = if (raw == lastSameContent) 8_000L else 800L
         if (now - lastSameContentMillis < cooldown) return
         lastSameContentMillis = now

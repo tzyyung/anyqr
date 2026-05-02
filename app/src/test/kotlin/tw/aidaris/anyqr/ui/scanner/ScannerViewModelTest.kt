@@ -51,6 +51,7 @@ class ScannerViewModelTest {
             imageStore = mockk(relaxed = true),
             imageScanner = mockk(relaxed = true),
             duplicateDetector = mockk(relaxed = true),
+            eInvoiceParser = tw.aidaris.anyqr.data.decode.EInvoiceParser(),
         )
         vm.state.test {
             // Drain initial state and any in-flight init emissions until we see activeTagId == null.
@@ -83,6 +84,7 @@ class ScannerViewModelTest {
             imageStore = mockk(relaxed = true),
             imageScanner = mockk(relaxed = true),
             duplicateDetector = mockk(relaxed = true),
+            eInvoiceParser = tw.aidaris.anyqr.data.decode.EInvoiceParser(),
         )
         vm.state.test {
             var seen = awaitItem()

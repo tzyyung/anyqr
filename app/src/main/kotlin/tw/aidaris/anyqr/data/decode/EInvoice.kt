@@ -111,4 +111,15 @@ class EInvoiceParser @Inject constructor() {
 
     /** Returns true if the raw text looks like the left QR of a Taiwan e-invoice. */
     fun looksLikeLeft(raw: String): Boolean = parseLeft(raw) != null
+
+    /**
+     * Returns true if [raw] is an e-invoice right QR with no actual item data —
+     * i.e. just "**" plus whitespace/padding. These get scanned often (sales QRs always
+     * print both squares) but carry no information beyond the marker.
+     */
+    fun isEmptyRightQr(raw: String): Boolean {
+        if (!raw.startsWith("**")) return false
+        val rest = raw.substring(2)
+        return rest.isBlank() || parseRightItems(raw).isEmpty()
+    }
 }
