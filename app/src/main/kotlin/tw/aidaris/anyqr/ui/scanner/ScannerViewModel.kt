@@ -13,6 +13,9 @@ import tw.aidaris.anyqr.data.db.TagEntity
 import tw.aidaris.anyqr.data.decode.BarcodeInput
 import tw.aidaris.anyqr.data.decode.EInvoiceParser
 import tw.aidaris.anyqr.data.decode.ImageScanner
+import tw.aidaris.anyqr.data.decode.InvoiceOcrService
+import tw.aidaris.anyqr.data.decode.ParsedType
+import tw.aidaris.anyqr.data.decode.ScanFormat
 import tw.aidaris.anyqr.data.decode.ScanDecoder
 import tw.aidaris.anyqr.data.files.ScanImageStore
 import tw.aidaris.anyqr.data.repo.ScanRepository
@@ -50,6 +53,7 @@ class ScannerViewModel @Inject constructor(
     tagRepo: TagRepository,
     private val imageStore: ScanImageStore,
     private val imageScanner: ImageScanner,
+    private val invoiceOcr: InvoiceOcrService,
     private val eInvoiceParser: EInvoiceParser,
 ) : ViewModel() {
 
@@ -112,11 +116,40 @@ class ScannerViewModel @Inject constructor(
             uris.forEach { uri ->
                 val storedUri = runCatching { imageStore.importImage(uri) }.getOrNull()
                 val barcodes = imageScanner.scan(uri)
-                if (barcodes.isEmpty()) return@forEach
-                barcodes.forEach { input ->
-                    val scan = makeScanEntity(input, imageUri = storedUri)
+                if (barcodes.isNotEmpty()) {
+                    barcodes.forEach { input ->
+                        val scan = makeScanEntity(input, imageUri = storedUri)
+                        scanRepo.insert(scan)
+                        pendingSeenRaws += scan.rawText
+                        _state.value = _state.value.copy(
+                            pendingScanIds = _state.value.pendingScanIds + scan.id,
+                            pendingCount = _state.value.pendingCount + 1,
+                            accumulating = false,
+                            lastRawText = scan.rawText,
+                            todayCount = _state.value.todayCount + 1,
+                        )
+                    }
+                    successCount++
+                    return@forEach
+                }
+                // No QR / barcode in this image — try OCR for paper invoice numbers.
+                val invoiceNumbers = invoiceOcr.extractInvoiceNumbers(uri)
+                invoiceNumbers.forEach { number ->
+                    if (number in pendingSeenRaws) return@forEach
+                    pendingSeenRaws += number
+                    val scan = ScanEntity(
+                        id = UUID.randomUUID(),
+                        rawText = number,
+                        format = ScanFormat.UNKNOWN.name,
+                        parsedType = ParsedType.TEXT.name,
+                        parsedData = null,
+                        note = null,
+                        imageUri = storedUri,
+                        pinned = false,
+                        createdAt = Instant.now(),
+                        sessionId = null,
+                    )
                     scanRepo.insert(scan)
-                    pendingSeenRaws += scan.rawText
                     _state.value = _state.value.copy(
                         pendingScanIds = _state.value.pendingScanIds + scan.id,
                         pendingCount = _state.value.pendingCount + 1,
@@ -125,10 +158,10 @@ class ScannerViewModel @Inject constructor(
                         todayCount = _state.value.todayCount + 1,
                     )
                 }
-                successCount++
+                if (invoiceNumbers.isNotEmpty()) successCount++
             }
             if (successCount == 0) {
-                _state.value = _state.value.copy(message = "圖片中找不到 QR / barcode")
+                _state.value = _state.value.copy(message = "圖片中找不到 QR / barcode / 發票號碼")
             }
         }
     }
