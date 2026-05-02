@@ -2,6 +2,8 @@ package tw.aidaris.anyqr.ui.inbox
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import io.mockk.mockk
+import tw.aidaris.anyqr.data.export.CsvExporter
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +50,8 @@ class InboxViewModelTest {
         repo.insert(ScanEntity(UUID.randomUUID(), "A", "QR_CODE", "TEXT", null, null, null, false, today))
         repo.insert(ScanEntity(UUID.randomUUID(), "B", "QR_CODE", "TEXT", null, null, null, false, yesterday))
 
-        val vm = InboxViewModel(repo)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val vm = InboxViewModel(repo, db.scanTagDao(), db.tagDao(), CsvExporter(), ctx)
 
         vm.state.test {
             // First emission is the initial empty state.
