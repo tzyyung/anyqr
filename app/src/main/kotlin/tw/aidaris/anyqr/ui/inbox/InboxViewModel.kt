@@ -146,7 +146,11 @@ class InboxViewModel @Inject constructor(
         tagsByScan: Map<UUID, List<TagEntity>>,
     ): List<InboxRow> {
         val parser = EInvoiceParser()
-        val windowMs = 30 * 60_000L
+        // Tight window: right QR has no invoice number, so the only safe auto-pair
+        // is "scanned essentially together". Wider windows risk merging unrelated
+        // receipts that happen to be scanned in the same minute. For deliberate
+        // grouping, the user has 發票模式 (sessionId).
+        val windowMs = 10_000L
         val consumed = mutableSetOf<UUID>()
 
         // Pre-pass 0: explicit invoice sessions. Scans sharing a non-null
