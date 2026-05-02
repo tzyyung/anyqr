@@ -51,6 +51,7 @@ fun ScanDetailSheet(
     onDelete: (UUID) -> Unit,
     onShowAsQr: (UUID) -> Unit = {},
     onTogglePin: (UUID, Boolean) -> Unit = { _, _ -> },
+    extraRightItems: List<tw.aidaris.anyqr.data.decode.EInvoiceItem> = emptyList(),
     sellerVm: SellerLookupViewModel = hiltViewModel(),
 ) {
     val ctx = LocalContext.current
@@ -73,8 +74,9 @@ fun ScanDetailSheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(16.dp)) {
             if (invoice != null) {
+                val combined = invoice.copy(items = invoice.items + extraRightItems)
                 EInvoiceCard(
-                    invoice = invoice,
+                    invoice = combined,
                     sellerName = sellerName,
                     onSellerClick = { renameDialogTaxId = invoice.sellerTaxId },
                     onLookup = {

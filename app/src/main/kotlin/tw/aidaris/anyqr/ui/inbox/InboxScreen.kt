@@ -169,8 +169,13 @@ fun InboxScreen(
     }
 
     openScan?.let { s ->
+        // If this scan was the left QR of a merged invoice, find its row to pull merged items.
+        val rowForOpen = state.sections
+            .flatMap { it.rows }
+            .firstOrNull { it.scan.id == s.id }
         ScanDetailSheet(
             scan = s,
+            extraRightItems = rowForOpen?.mergedRightItems.orEmpty(),
             onDismiss = { openScan = null },
             onSaveNote = viewModel::updateNote,
             onDelete = viewModel::delete,
@@ -281,8 +286,12 @@ private fun InboxRowItem(
                 if (scan.rawText.startsWith("**")) parser.parseRightItems(scan.rawText) else emptyList()
             }
 
+            val totalItems = (invoice?.items.orEmpty() + row.mergedRightItems).map { it.name }
             val primary = scan.note?.takeIf { it.isNotBlank() } ?: when {
-                invoice != null -> "電子發票 ${invoice.invoiceNumber}　NT$ ${invoice.totalAmountNtd}"
+                invoice != null -> {
+                    val itemSuffix = if (totalItems.isNotEmpty()) "　${totalItems.joinToString("、").take(20)}" else ""
+                    "電子發票 ${invoice.invoiceNumber}　NT$ ${invoice.totalAmountNtd}$itemSuffix"
+                }
                 rightItems.isNotEmpty() ->
                     "電子發票明細：${rightItems.joinToString("、") { it.name }}"
                 else -> scan.rawText
