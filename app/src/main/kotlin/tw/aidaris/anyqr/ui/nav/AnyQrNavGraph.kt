@@ -19,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.navigation.navDeepLink
 import tw.aidaris.anyqr.ui.inbox.InboxScreen
 import tw.aidaris.anyqr.ui.scanner.ScannerScreen
 import tw.aidaris.anyqr.ui.showqr.ShowQrScreen
@@ -84,6 +85,7 @@ fun AnyQrNavGraph() {
             composable(
                 Routes.TAG_DETAIL,
                 arguments = listOf(navArgument("tagId") { type = NavType.StringType }),
+                deepLinks = listOf(navDeepLink { uriPattern = "anyqr://tag/{tagId}" }),
             ) {
                 TagDetailScreen(
                     onBack = { nav.popBackStack() },

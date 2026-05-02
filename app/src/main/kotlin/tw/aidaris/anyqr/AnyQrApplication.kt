@@ -9,12 +9,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import tw.aidaris.anyqr.data.prefs.SettingsStore
 import tw.aidaris.anyqr.data.repo.TagRepository
+import tw.aidaris.anyqr.shortcuts.ShortcutPublisher
 import javax.inject.Inject
 
 @HiltAndroidApp
 class AnyQrApplication : Application() {
     @Inject lateinit var tagRepository: TagRepository
     @Inject lateinit var settingsStore: SettingsStore
+    @Inject lateinit var shortcutPublisher: ShortcutPublisher
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -25,6 +27,8 @@ class AnyQrApplication : Application() {
                 tagRepository.seedDefaultsIfEmpty()
                 settingsStore.markSeeded()
             }
+            // Publish initial set; refreshed periodically and on tag/scan changes from UI flows.
+            runCatching { shortcutPublisher.publishTopTags() }
         }
     }
 }
