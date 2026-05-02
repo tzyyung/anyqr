@@ -3,12 +3,15 @@ package tw.aidaris.anyqr.ui.scanner
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.RectF
+import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -50,6 +53,19 @@ class ScannerController(
             }
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                // Default 640×480 is too low-res for slim 1D barcodes (e.g. Taiwan
+                // e-invoice CODE_39). 1280×720 reads them reliably without paying
+                // full sensor cost.
+                .setResolutionSelector(
+                    ResolutionSelector.Builder()
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(1280, 720),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                            )
+                        )
+                        .build()
+                )
                 .build().also { ia ->
                     ia.setAnalyzer(executor) { proxy -> onAnalyze(proxy) }
                 }
@@ -104,6 +120,14 @@ class ScannerController(
         val img = InputImage.fromMediaImage(media, rotation)
         scanner.process(img)
             .addOnSuccessListener { barcodes ->
+                if (barcodes.isNotEmpty()) {
+                    android.util.Log.d(
+                        "anyqr.decode",
+                        "decoded ${barcodes.size}: " + barcodes.joinToString(",") {
+                            "fmt=${it.format} raw='${it.rawValue?.take(30)}'"
+                        }
+                    )
+                }
                 val candidates = barcodes.filter { !it.rawValue.isNullOrEmpty() }
                 if (candidates.isEmpty()) return@addOnSuccessListener
 

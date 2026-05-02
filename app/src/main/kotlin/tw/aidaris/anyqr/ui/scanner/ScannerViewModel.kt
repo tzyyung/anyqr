@@ -70,22 +70,12 @@ class ScannerViewModel @Inject constructor(
     /** Called by the controller for every frame that decoded any barcodes. */
     fun onBarcodes(detected: List<DetectedBarcode>) {
         if (detected.isEmpty()) return
-
-        // While chips are visible (not accumulating) and we already have a pending
-        // scan, ignore further detections — user must respond first.
-        if (!_state.value.accumulating && _state.value.pendingScanIds.isNotEmpty()) return
-
-        // Pick one barcode per frame: closest-to-center heuristic from earlier.
-        val target = detected.minBy { d ->
-            val box = d.viewBox
-            if (box == null) Float.MAX_VALUE
-            else {
-                val meanX = detected.mapNotNull { it.viewBox?.centerX() }.average().toFloat()
-                val meanY = detected.mapNotNull { it.viewBox?.centerY() }.average().toFloat()
-                kotlin.math.hypot(box.centerX() - meanX, box.centerY() - meanY)
-            }
-        }
-        ingest(target)
+        // Ingest every novel raw text in this frame. Until the user explicitly
+        // commits the batch (chip / 略過), all novel scans belong to the same
+        // logical record. This is what makes 3-code receipts (left QR + right QR
+        // + 1D barcode) all land in one batch, even when ML Kit decodes them
+        // across different frames.
+        detected.forEach { ingest(it) }
     }
 
     private fun ingest(detected: DetectedBarcode) {
