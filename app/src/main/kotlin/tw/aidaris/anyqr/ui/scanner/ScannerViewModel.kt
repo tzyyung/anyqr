@@ -64,6 +64,9 @@ class ScannerViewModel @Inject constructor(
     private var lastSameContent: String? = null
     private var lastInvoicePairMillis = 0L
 
+    /** Raw texts already saved in the current invoice session (each at most once). */
+    private val sessionSeenRaws = mutableSetOf<String>()
+
     init {
         viewModelScope.launch {
             tagRepo.observeAll().collect { tags ->
@@ -82,25 +85,14 @@ class ScannerViewModel @Inject constructor(
         if (_state.value.pendingScanId != null) return
         if (detected.isEmpty()) return
 
-        // In an active invoice session, treat each detected barcode as one scan in
-        // the session. The session itself groups them — no need for pair-detection.
+        // In an active invoice session, each unique raw text is saved exactly once per
+        // session. The session itself groups them.
         if (_state.value.invoiceSessionId != null) {
-            // Take one barcode per frame to avoid storms; if there are 2+ unique raws,
-            // process all of them since they're part of the same receipt.
-            val now = System.currentTimeMillis()
-            val cooldown = 800L
-            val novel = detected.filter { it.input.rawText != lastSameContent }
-            if (novel.isNotEmpty()) {
-                lastSameContentMillis = now
-                lastSameContent = novel.first().input.rawText
-                viewModelScope.launch {
-                    novel.forEach { saveScan(it.input, imageUri = null, viewBox = it.viewBox) }
-                }
-            } else if (now - lastSameContentMillis >= cooldown) {
-                lastSameContentMillis = now
-                viewModelScope.launch {
-                    saveScan(detected.first().input, imageUri = null, viewBox = detected.first().viewBox)
-                }
+            val novel = detected.filter { it.input.rawText !in sessionSeenRaws }
+            if (novel.isEmpty()) return
+            novel.forEach { sessionSeenRaws += it.input.rawText }
+            viewModelScope.launch {
+                novel.forEach { saveScan(it.input, imageUri = null, viewBox = it.viewBox) }
             }
             return
         }
@@ -321,6 +313,7 @@ class ScannerViewModel @Inject constructor(
 
     /** Start a new invoice session. Subsequent scans get the same sessionId. */
     fun startInvoiceSession() {
+        sessionSeenRaws.clear()
         _state.value = _state.value.copy(
             invoiceSessionId = UUID.randomUUID().toString(),
             invoiceSessionScanCount = 0,
@@ -329,6 +322,7 @@ class ScannerViewModel @Inject constructor(
 
     /** End the current session: stops grouping, returns to normal scan flow. */
     fun endInvoiceSession() {
+        sessionSeenRaws.clear()
         _state.value = _state.value.copy(
             invoiceSessionId = null,
             invoiceSessionScanCount = 0,
