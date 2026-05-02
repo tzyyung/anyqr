@@ -28,6 +28,7 @@ data class ScannerUiState(
     val activeTagId: UUID? = null,
     val todayCount: Int = 0,
     val lastRawText: String? = null,
+    val lastFlashAt: Long = 0L,        // monotonic; rendered as a quick green flash
     val message: String? = null,
     val lastDuplicate: Boolean = false,
 )
@@ -46,7 +47,8 @@ class ScannerViewModel @Inject constructor(
     private val _state = MutableStateFlow(ScannerUiState())
     val state: StateFlow<ScannerUiState> = _state.asStateFlow()
 
-    private var lastInsertMillis = 0L
+    private var lastSameContentMillis = 0L
+    private var lastSameContent: String? = null
 
     init {
         viewModelScope.launch {
@@ -62,9 +64,17 @@ class ScannerViewModel @Inject constructor(
     }
 
     fun onBarcode(input: BarcodeInput) {
+        // Hard gate: while a scan is awaiting tag selection, ignore the camera entirely.
+        if (_state.value.pendingScanId != null) return
+
         val now = System.currentTimeMillis()
-        if (now - lastInsertMillis < 1500) return
-        lastInsertMillis = now
+        val raw = input.rawText
+        // Same-content cooldown: 8 seconds. Different-content debounce: 800 ms.
+        val cooldown = if (raw == lastSameContent) 8_000L else 800L
+        if (now - lastSameContentMillis < cooldown) return
+        lastSameContentMillis = now
+        lastSameContent = raw
+
         viewModelScope.launch { saveScan(input, imageUri = null) }
     }
 
@@ -100,19 +110,23 @@ class ScannerViewModel @Inject constructor(
         )
         scanRepo.insert(scan)
         val active = _state.value.activeTagId
+        val flashAt = System.nanoTime()
         if (active != null) {
             val isDup = duplicateDetector.isDuplicate(parsed.rawText, active)
             scanRepo.applyTag(scan.id, active, "AUTO_ACTIVE")
             _state.value = _state.value.copy(
                 lastRawText = parsed.rawText,
                 todayCount = _state.value.todayCount + 1,
+                lastFlashAt = flashAt,
                 lastDuplicate = isDup,
+                message = parsed.rawText.take(50),
             )
         } else {
             _state.value = _state.value.copy(
                 pendingScanId = scan.id,
                 lastRawText = parsed.rawText,
                 todayCount = _state.value.todayCount + 1,
+                lastFlashAt = flashAt,
             )
         }
     }

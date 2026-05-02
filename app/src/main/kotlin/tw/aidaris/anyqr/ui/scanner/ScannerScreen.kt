@@ -14,12 +14,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.graphics.Color
-import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 
 @Composable
 fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
@@ -72,9 +73,16 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
     }
 
     LaunchedEffect(state.lastDuplicate) {
-        if (state.lastDuplicate) {
-            delay(500)
-            viewModel.clearDuplicate()
+        if (state.lastDuplicate) { delay(500); viewModel.clearDuplicate() }
+    }
+
+    // Brief green confirmation flash on every accepted scan.
+    var flashVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(state.lastFlashAt) {
+        if (state.lastFlashAt != 0L) {
+            flashVisible = true
+            delay(280)
+            flashVisible = false
         }
     }
 
@@ -85,10 +93,17 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 modifier = Modifier.fillMaxSize(),
             )
 
-            Text(
-                "今日 ${state.todayCount}",
-                modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
-            )
+            // Top-left: today counter (white-on-translucent for readability over preview).
+            Surface(
+                color = Color.Black.copy(alpha = 0.5f),
+                modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+            ) {
+                Text(
+                    "今日 ${state.todayCount}",
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
 
             IconButton(
                 onClick = {
@@ -98,18 +113,45 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 },
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
             ) {
-                Icon(Icons.Filled.Image, contentDescription = "從圖片選取")
+                Icon(Icons.Filled.Image, contentDescription = "從圖片選取", tint = Color.White)
             }
 
+            // Pending scan: tag picker bar above bottom nav, with a scrim under it for prominence.
             if (state.pendingScanId != null) {
-                TagPickerBar(
-                    tags = state.tags,
-                    onPick = viewModel::applyTagToPending,
-                    onSkip = viewModel::dismissPending,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.35f)),
                 )
+                Box(Modifier.align(Alignment.BottomCenter)) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.85f),
+                        modifier = Modifier.padding(bottom = 88.dp),
+                    ) {
+                        Text(
+                            text = "已掃到，選擇分類：${(state.lastRawText ?: "").take(40)}",
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    TagPickerBar(
+                        tags = state.tags,
+                        onPick = viewModel::applyTagToPending,
+                        onSkip = viewModel::dismissPending,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
             }
 
+            // Green flash overlay for successful scan
+            AnimatedVisibility(
+                visible = flashVisible,
+                enter = fadeIn(), exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Green.copy(alpha = 0.18f)))
+            }
+
+            // Red flash for duplicates
             AnimatedVisibility(
                 visible = state.lastDuplicate,
                 enter = fadeIn(), exit = fadeOut(),
