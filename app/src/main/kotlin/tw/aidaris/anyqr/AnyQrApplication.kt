@@ -23,11 +23,10 @@ class AnyQrApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         appScope.launch {
-            if (!settingsStore.isSeededFlow.first()) {
-                tagRepository.seedDefaultsIfEmpty()
-                settingsStore.markSeeded()
-            }
-            // Publish initial set; refreshed periodically and on tag/scan changes from UI flows.
+            // Always check; seedDefaultsIfEmpty is itself idempotent (count > 0 guard).
+            // We can't gate this on a preference because Room's destructive migration wipes
+            // the tags table while DataStore prefs persist.
+            tagRepository.seedDefaultsIfEmpty()
             runCatching { shortcutPublisher.publishTopTags() }
         }
     }
