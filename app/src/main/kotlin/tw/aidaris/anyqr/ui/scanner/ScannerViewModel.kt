@@ -40,6 +40,9 @@ data class ScannerUiState(
     val lastBoxValid: Boolean = false,
     val message: String? = null,
     val lastDuplicate: Boolean = false,
+    /** Non-null when the user has explicitly entered 發票模式. */
+    val invoiceSessionId: String? = null,
+    val invoiceSessionScanCount: Int = 0,
 )
 
 @HiltViewModel
@@ -79,6 +82,29 @@ class ScannerViewModel @Inject constructor(
         if (_state.value.pendingScanId != null) return
         if (detected.isEmpty()) return
 
+        // In an active invoice session, treat each detected barcode as one scan in
+        // the session. The session itself groups them — no need for pair-detection.
+        if (_state.value.invoiceSessionId != null) {
+            // Take one barcode per frame to avoid storms; if there are 2+ unique raws,
+            // process all of them since they're part of the same receipt.
+            val now = System.currentTimeMillis()
+            val cooldown = 800L
+            val novel = detected.filter { it.input.rawText != lastSameContent }
+            if (novel.isNotEmpty()) {
+                lastSameContentMillis = now
+                lastSameContent = novel.first().input.rawText
+                viewModelScope.launch {
+                    novel.forEach { saveScan(it.input, imageUri = null, viewBox = it.viewBox) }
+                }
+            } else if (now - lastSameContentMillis >= cooldown) {
+                lastSameContentMillis = now
+                viewModelScope.launch {
+                    saveScan(detected.first().input, imageUri = null, viewBox = detected.first().viewBox)
+                }
+            }
+            return
+        }
+
         // Detect e-invoice pair (left + right) in the same frame: save both at once,
         // auto-tag 發票, skip picker.
         val left = detected.firstOrNull {
@@ -103,9 +129,6 @@ class ScannerViewModel @Inject constructor(
             val box = d.viewBox
             if (box == null) Float.MAX_VALUE
             else {
-                // We don't know the view's true center here, but the box is in view
-                // pixel coords, so the mean of all detections approximates "centerness"
-                // adequately. Simple heuristic: distance to overall mean.
                 val meanX = detected.mapNotNull { it.viewBox?.centerX() }.average().toFloat()
                 val meanY = detected.mapNotNull { it.viewBox?.centerY() }.average().toFloat()
                 kotlin.math.hypot(box.centerX() - meanX, box.centerY() - meanY)
@@ -182,14 +205,14 @@ class ScannerViewModel @Inject constructor(
         val scan = makeScanEntity(input, imageUri)
         scanRepo.insert(scan)
         val active = _state.value.activeTagId
+        val sessionActive = _state.value.invoiceSessionId != null
         val flashAt = System.nanoTime()
         val urlGuess = guessUrl(scan.rawText)
 
-        // Auto-tag invoice scans (single left QR or right QR with items) as 發票 + skip picker.
         val isInvoice = eInvoiceParser.parseLeft(scan.rawText) != null ||
             (scan.rawText.startsWith("**") &&
                 eInvoiceParser.parseRightItems(scan.rawText).isNotEmpty())
-        val invoiceTag = if (isInvoice) tagRepo.byName(INVOICE_TAG_NAME) else null
+        val invoiceTag = if (isInvoice || sessionActive) tagRepo.byName(INVOICE_TAG_NAME) else null
 
         val baseUpdate: (ScannerUiState) -> ScannerUiState = { s ->
             s.copy(
@@ -201,9 +224,17 @@ class ScannerViewModel @Inject constructor(
                 lastBoxValid = viewBox != null,
                 lastRawText = scan.rawText,
                 todayCount = s.todayCount + 1,
+                invoiceSessionScanCount = if (sessionActive) s.invoiceSessionScanCount + 1
+                else s.invoiceSessionScanCount,
             )
         }
         when {
+            sessionActive -> {
+                if (invoiceTag != null) scanRepo.applyTag(scan.id, invoiceTag.id, "INVOICE_SESSION")
+                _state.value = baseUpdate(_state.value).copy(
+                    message = "已加入發票 (#${_state.value.invoiceSessionScanCount + 1})",
+                )
+            }
             invoiceTag != null -> {
                 scanRepo.applyTag(scan.id, invoiceTag.id, "AUTO_INVOICE")
                 _state.value = baseUpdate(_state.value).copy(
@@ -240,6 +271,7 @@ class ScannerViewModel @Inject constructor(
             imageUri = imageUri,
             pinned = false,
             createdAt = Instant.now(),
+            invoiceSessionId = _state.value.invoiceSessionId,
         )
     }
 
@@ -286,4 +318,23 @@ class ScannerViewModel @Inject constructor(
     fun consumeMessage() {
         _state.value = _state.value.copy(message = null)
     }
+
+    /** Start a new invoice session. Subsequent scans get the same sessionId. */
+    fun startInvoiceSession() {
+        _state.value = _state.value.copy(
+            invoiceSessionId = UUID.randomUUID().toString(),
+            invoiceSessionScanCount = 0,
+        )
+    }
+
+    /** End the current session: stops grouping, returns to normal scan flow. */
+    fun endInvoiceSession() {
+        _state.value = _state.value.copy(
+            invoiceSessionId = null,
+            invoiceSessionScanCount = 0,
+        )
+    }
+
+    /** Start the next invoice in a row (closes current session, opens a new one). */
+    fun nextInvoiceSession() = startInvoiceSession()
 }

@@ -16,12 +16,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -157,15 +161,58 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 )
             }
 
-            IconButton(
-                onClick = {
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        if (state.invoiceSessionId == null) viewModel.startInvoiceSession()
+                        else viewModel.endInvoiceSession()
+                    },
+                ) {
+                    Icon(
+                        Icons.Filled.Receipt,
+                        contentDescription = if (state.invoiceSessionId == null) "開始發票模式" else "結束發票模式",
+                        tint = if (state.invoiceSessionId == null) Color.White else Color(0xFF00E676),
+                    )
+                }
+                IconButton(onClick = {
                     pickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
-                },
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-            ) {
-                Icon(Icons.Filled.Image, contentDescription = "從圖片選取", tint = Color.White)
+                }) {
+                    Icon(Icons.Filled.Image, contentDescription = "從圖片選取", tint = Color.White)
+                }
+            }
+
+            // Invoice-session control bar: shows when a session is active.
+            if (state.invoiceSessionId != null) {
+                Surface(
+                    color = Color(0xFF00695C).copy(alpha = 0.95f),
+                    contentColor = Color.White,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .padding(top = 56.dp, start = 16.dp, end = 16.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            "發票模式 — 已加 ${state.invoiceSessionScanCount} 筆",
+                            color = Color.White,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = viewModel::nextInvoiceSession,
+                        ) { Text("下一張") }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = viewModel::endInvoiceSession,
+                        ) { Text("結束") }
+                    }
+                }
             }
 
             if (state.pendingScanId != null) {

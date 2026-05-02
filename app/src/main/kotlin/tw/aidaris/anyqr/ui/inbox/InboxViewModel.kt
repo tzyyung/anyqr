@@ -146,17 +146,43 @@ class InboxViewModel @Inject constructor(
         tagsByScan: Map<UUID, List<TagEntity>>,
     ): List<InboxRow> {
         val parser = EInvoiceParser()
-        // 30 minutes covers the realistic gap between scanning a receipt's left QR
-        // and its right QR (e.g. paying first, getting receipt later, scanning at
-        // home). Anything wider risks false positives with unrelated receipts.
         val windowMs = 30 * 60_000L
         val consumed = mutableSetOf<UUID>()
 
+        // Pre-pass 0: explicit invoice sessions. Scans sharing a non-null
+        // invoiceSessionId are one logical record. Pick the scan with a
+        // parseable left QR as the "primary"; otherwise the earliest one.
+        val sessionRows = mutableListOf<InboxRow>()
+        scans
+            .filter { it.invoiceSessionId != null }
+            .groupBy { it.invoiceSessionId!! }
+            .forEach { (_, group) ->
+                val primary = group.firstOrNull { parser.parseLeft(it.rawText) != null }
+                    ?: group.minBy { it.createdAt }
+                val rights = group
+                    .filter { it.rawText.startsWith("**") && parser.parseRightItems(it.rawText).isNotEmpty() }
+                    .filter { it.id != primary.id }
+                val mergedItems = rights
+                    .flatMap { parser.parseRightItems(it.rawText) }
+                    .distinctBy { it.name }
+                group.forEach { consumed += it.id }
+                consumed -= primary.id  // primary is the one we render
+                sessionRows += InboxRow(
+                    scan = primary,
+                    tags = tagsByScan[primary.id].orEmpty(),
+                    mergedRightScans = rights,
+                    mergedRightItems = mergedItems,
+                )
+            }
+
         // First pass: for each invoice number, keep only the earliest left-QR scan;
-        // mark the rest as consumed (hidden from inbox).
-        val leftWithInvoice = scans.mapNotNull { s ->
-            parser.parseLeft(s.rawText)?.let { inv -> s to inv }
-        }
+        // mark the rest as consumed (hidden from inbox). Skip scans that already
+        // belong to an explicit session (handled above).
+        val leftWithInvoice = scans
+            .filter { it.invoiceSessionId == null }
+            .mapNotNull { s ->
+                parser.parseLeft(s.rawText)?.let { inv -> s to inv }
+            }
         leftWithInvoice
             .groupBy { it.second.invoiceNumber }
             .forEach { (_, group) ->
@@ -169,7 +195,9 @@ class InboxViewModel @Inject constructor(
             }
 
         val rightCandidates = scans.filter { s ->
-            s.rawText.startsWith("**") && parser.parseRightItems(s.rawText).isNotEmpty()
+            s.invoiceSessionId == null &&
+                s.rawText.startsWith("**") &&
+                parser.parseRightItems(s.rawText).isNotEmpty()
         }
 
         // Pre-pass: for each kept left invoice, claim its right-QR mates and remember
@@ -187,6 +215,8 @@ class InboxViewModel @Inject constructor(
         }
 
         val rows = mutableListOf<InboxRow>()
+        // Insert session-derived rows first so they sort by their primary scan's time.
+        rows.addAll(sessionRows)
         for (scan in scans) {
             if (scan.id in consumed) continue
             val asLeft = parser.parseLeft(scan.rawText)
@@ -205,6 +235,7 @@ class InboxViewModel @Inject constructor(
                 rows += InboxRow(scan = scan, tags = tagsByScan[scan.id].orEmpty())
             }
         }
-        return rows
+        // Sort merged result by primary scan's createdAt desc (across day buckets done later).
+        return rows.sortedByDescending { it.scan.createdAt }
     }
 }

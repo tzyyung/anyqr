@@ -16,4 +16,7 @@ data class ScanEntity(
     val imageUri: String?,
     val pinned: Boolean,
     val createdAt: Instant,
+    /** Non-null when this scan was captured during an explicit invoice session
+     *  ("發票模式"). All scans sharing this id are one logical receipt. */
+    val invoiceSessionId: String? = null,
 )
