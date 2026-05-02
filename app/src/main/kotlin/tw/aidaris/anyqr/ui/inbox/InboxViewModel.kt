@@ -132,23 +132,41 @@ class InboxViewModel @Inject constructor(
     }
 
     /**
-     * Merge each left e-invoice scan with right-QR scans within ±60s into a single InboxRow.
-     * The right-QR scans are removed from the visible list (their data is shown via the left).
-     * Scans are assumed to come in reverse-chronological order from the DAO.
+     * Build inbox rows from raw scans. Two transformations happen here:
+     *   1) The same physical receipt sometimes ends up scanned 2+ times. Collapse
+     *      duplicate left-invoice scans (same invoice number within ±5 min) into the
+     *      earliest one. The collapsed extras are hidden from inbox.
+     *   2) Right-QR scans within ±5 min of a kept left invoice are attached to it as
+     *      merged items, then hidden. Right items from multiple right-QR scans are
+     *      deduplicated by name.
+     * Scans arrive in reverse-chronological order from the DAO.
      */
     private fun mergeInvoicePairs(
         scans: List<ScanEntity>,
         tagsByScan: Map<UUID, List<TagEntity>>,
     ): List<InboxRow> {
         val parser = EInvoiceParser()
-        val rightWindowMs = 60_000L
+        val windowMs = 5 * 60_000L
         val consumed = mutableSetOf<UUID>()
 
-        // Index right QRs (with parsable items) by createdAt for quick lookup
+        // First pass: for each invoice number, keep only the earliest left-QR scan;
+        // mark the rest as consumed (hidden from inbox).
+        val leftWithInvoice = scans.mapNotNull { s ->
+            parser.parseLeft(s.rawText)?.let { inv -> s to inv }
+        }
+        leftWithInvoice
+            .groupBy { it.second.invoiceNumber }
+            .forEach { (_, group) ->
+                if (group.size > 1) {
+                    val earliest = group.minBy { it.first.createdAt }
+                    group.forEach { (s, _) ->
+                        if (s.id != earliest.first.id) consumed += s.id
+                    }
+                }
+            }
+
         val rightCandidates = scans.filter { s ->
-            s.id !in consumed &&
-                s.rawText.startsWith("**") &&
-                parser.parseRightItems(s.rawText).isNotEmpty()
+            s.rawText.startsWith("**") && parser.parseRightItems(s.rawText).isNotEmpty()
         }
 
         val rows = mutableListOf<InboxRow>()
@@ -156,18 +174,20 @@ class InboxViewModel @Inject constructor(
             if (scan.id in consumed) continue
             val asLeft = parser.parseLeft(scan.rawText)
             if (asLeft != null) {
-                // Look for right-QR siblings within the time window
                 val leftMs = scan.createdAt.toEpochMilli()
                 val mates = rightCandidates.filter { right ->
                     right.id !in consumed &&
-                        kotlin.math.abs(right.createdAt.toEpochMilli() - leftMs) <= rightWindowMs
+                        kotlin.math.abs(right.createdAt.toEpochMilli() - leftMs) <= windowMs
                 }
                 mates.forEach { consumed += it.id }
+                val mergedItemsDistinct = mates
+                    .flatMap { parser.parseRightItems(it.rawText) }
+                    .distinctBy { it.name }
                 rows += InboxRow(
                     scan = scan,
                     tags = tagsByScan[scan.id].orEmpty(),
                     mergedRightScans = mates,
-                    mergedRightItems = mates.flatMap { parser.parseRightItems(it.rawText) },
+                    mergedRightItems = mergedItemsDistinct,
                 )
             } else {
                 rows += InboxRow(scan = scan, tags = tagsByScan[scan.id].orEmpty())
