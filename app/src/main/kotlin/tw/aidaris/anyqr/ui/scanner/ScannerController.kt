@@ -1,62 +1,66 @@
 package tw.aidaris.anyqr.ui.scanner
 
-import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Rect
+import android.graphics.RectF
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.mlkit.vision.MlKitAnalyzer
+import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
 import tw.aidaris.anyqr.data.decode.BarcodeInput
 import java.util.concurrent.Executors
 
-class ScannerController(private val onBarcode: (BarcodeInput) -> Unit) {
+class ScannerController(
+    /** Called for each accepted detection with its bounding box in PreviewView coordinates. */
+    private val onBarcode: (BarcodeInput, RectF?) -> Unit,
+) {
     private val executor = Executors.newSingleThreadExecutor()
     private val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().build())
+    private var controller: LifecycleCameraController? = null
 
-    @SuppressLint("UnsafeOptInUsageError")
     fun bind(ctx: Context, owner: LifecycleOwner, view: PreviewView) {
-        val providerFuture = ProcessCameraProvider.getInstance(ctx)
-        providerFuture.addListener({
-            val provider = providerFuture.get()
-            val preview = Preview.Builder().build().also {
-                it.surfaceProvider = view.surfaceProvider
+        val mainExecutor = ContextCompat.getMainExecutor(ctx)
+        val analyzer = MlKitAnalyzer(
+            listOf(scanner),
+            ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED,
+            mainExecutor,
+        ) { result ->
+            val barcodes = result.getValue(scanner) ?: return@MlKitAnalyzer
+            // Pick the largest detected barcode in the frame — that's almost always the one
+            // the user is aiming at.
+            val target = barcodes
+                .filter { !it.rawValue.isNullOrEmpty() }
+                .maxByOrNull { it.boundingBox?.area() ?: 0 }
+                ?: return@MlKitAnalyzer
+            val rectF = target.boundingBox?.let {
+                RectF(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat())
             }
-            val analysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .build().also { ia ->
-                    ia.setAnalyzer(executor) { proxy ->
-                        val media = proxy.image
-                        if (media != null) {
-                            val img = InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees)
-                            scanner.process(img)
-                                .addOnSuccessListener { barcodes ->
-                                    barcodes.firstOrNull { !it.rawValue.isNullOrEmpty() }?.let { b ->
-                                        onBarcode(b.toInput())
-                                    }
-                                }
-                                .addOnCompleteListener { proxy.close() }
-                        } else {
-                            proxy.close()
-                        }
-                    }
-                }
-            provider.unbindAll()
-            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-        }, ContextCompat.getMainExecutor(ctx))
+            onBarcode(target.toInput(), rectF)
+        }
+        val c = LifecycleCameraController(ctx).apply {
+            cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+            setImageAnalysisAnalyzer(executor, analyzer)
+            bindToLifecycle(owner)
+        }
+        controller = c
+        view.controller = c
     }
 
     fun close() {
+        controller?.unbind()
+        controller = null
         executor.shutdown()
         scanner.close()
     }
 }
+
+private fun Rect.area(): Int = width().toLong().times(height().toLong()).toInt().coerceAtLeast(0)
 
 internal fun Barcode.toInput(): BarcodeInput {
     val structured: BarcodeInput.Structured? = when (valueType) {

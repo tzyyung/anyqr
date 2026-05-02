@@ -72,6 +72,7 @@ dependencies {
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
+    implementation(libs.camerax.mlkit.vision)
     implementation(libs.mlkit.barcode)
     implementation(libs.zxing.core)
     implementation(libs.kotlinx.coroutines.android)

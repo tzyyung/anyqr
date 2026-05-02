@@ -10,6 +10,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Icon
@@ -65,7 +69,9 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris -> viewModel.onPickedImages(uris) }
 
-    val controller = remember { ScannerController(onBarcode = viewModel::onBarcode) }
+    val controller = remember {
+        ScannerController(onBarcode = { input, box -> viewModel.onBarcode(input, box) })
+    }
     DisposableEffect(Unit) { onDispose { controller.close() } }
 
     LaunchedEffect(state.message) {
@@ -89,12 +95,44 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 
+    // Auto-clear the bounding box overlay 1.5s after it appears (or sooner if user picks).
+    LaunchedEffect(state.lastFlashAt, state.pendingScanId) {
+        if (state.lastBoxValid && state.pendingScanId == null) {
+            delay(1500)
+            viewModel.clearBox()
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         if (hasPermission) {
             AndroidView(
                 factory = { c -> PreviewView(c).also { controller.bind(c, owner, it) } },
                 modifier = Modifier.fillMaxSize(),
             )
+
+            // Draw bounding box around the just-detected barcode.
+            if (state.lastBoxValid) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val pad = 12f
+                    val left = state.lastBoxLeft - pad
+                    val top = state.lastBoxTop - pad
+                    val w = (state.lastBoxRight - state.lastBoxLeft) + 2f * pad
+                    val h = (state.lastBoxBottom - state.lastBoxTop) + 2f * pad
+                    if (w > 0f && h > 0f) {
+                        drawRect(
+                            color = Color(0xFF00E676),
+                            topLeft = Offset(left, top),
+                            size = Size(w, h),
+                            style = Stroke(width = 6f),
+                        )
+                        drawRect(
+                            color = Color(0xFF00E676).copy(alpha = 0.15f),
+                            topLeft = Offset(left, top),
+                            size = Size(w, h),
+                        )
+                    }
+                }
+            }
 
             // Top-left: today counter (white-on-translucent for readability over preview).
             Surface(
