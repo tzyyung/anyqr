@@ -3,6 +3,7 @@ package tw.aidaris.anyqr.ui.inbox
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -252,19 +253,27 @@ private fun EInvoiceCard(
 private fun ItemRow(item: EInvoiceItem, ntd: NumberFormat) {
     val unitPrice = item.unitPrice.toLongOrNull()
     val qty = item.quantity.toLongOrNull()
-    val priceText = if (unitPrice != null) "NT$ ${ntd.format(unitPrice)}" else item.unitPrice
-    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+    val qtyPart = if (qty != null && qty != 1L) "× $qty  " else ""
+    val pricePart = if (unitPrice != null) "NT$ ${ntd.format(unitPrice)}" else item.unitPrice
+    val rightText = "$qtyPart$pricePart"
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             item.name,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
+            maxLines = 2,
         )
         Text(
-            if (qty != null && qty != 1L) "× $qty   " else "   ",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            rightText,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            softWrap = false,
         )
-        Text(priceText, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
