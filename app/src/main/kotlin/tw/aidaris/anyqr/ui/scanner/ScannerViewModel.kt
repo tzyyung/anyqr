@@ -14,10 +14,7 @@ import tw.aidaris.anyqr.data.decode.BarcodeInput
 import tw.aidaris.anyqr.data.decode.EInvoiceParser
 import tw.aidaris.anyqr.data.decode.ImageScanner
 import tw.aidaris.anyqr.data.decode.ScanDecoder
-import tw.aidaris.anyqr.data.duplicate.DuplicateDetector
 import tw.aidaris.anyqr.data.files.ScanImageStore
-import tw.aidaris.anyqr.data.prefs.SettingsStore
-import tw.aidaris.anyqr.data.repo.INVOICE_TAG_NAME
 import tw.aidaris.anyqr.data.repo.ScanRepository
 import tw.aidaris.anyqr.data.repo.TagRepository
 import java.time.Instant
@@ -26,10 +23,15 @@ import javax.inject.Inject
 
 data class ScannerUiState(
     val tags: List<TagEntity> = emptyList(),
-    val pendingScanId: UUID? = null,
-    val pendingIsUrl: Boolean = false,
-    val pendingUrl: String? = null,
-    val activeTagId: UUID? = null,
+    /** Scans waiting to be batched + tagged via a chip tap. Empty = no batch in progress. */
+    val pendingScanIds: List<UUID> = emptyList(),
+    val pendingCount: Int = 0,
+    /**
+     * `true` when the user pressed [+繼續累積] — camera unblocked, more scans
+     * append to the current batch silently. Reset to `false` whenever a new scan
+     * arrives (so chips reappear) or the batch is closed.
+     */
+    val accumulating: Boolean = false,
     val todayCount: Int = 0,
     val lastRawText: String? = null,
     val lastFlashAt: Long = 0L,
@@ -39,33 +41,23 @@ data class ScannerUiState(
     val lastBoxBottom: Float = 0f,
     val lastBoxValid: Boolean = false,
     val message: String? = null,
-    val lastDuplicate: Boolean = false,
-    /** Non-null when the user has explicitly entered 發票模式. */
-    val invoiceSessionId: String? = null,
-    val invoiceSessionScanCount: Int = 0,
 )
 
 @HiltViewModel
 class ScannerViewModel @Inject constructor(
     private val decoder: ScanDecoder,
     private val scanRepo: ScanRepository,
-    private val tagRepo: TagRepository,
-    private val settings: SettingsStore,
+    tagRepo: TagRepository,
     private val imageStore: ScanImageStore,
     private val imageScanner: ImageScanner,
-    private val duplicateDetector: DuplicateDetector,
     private val eInvoiceParser: EInvoiceParser,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ScannerUiState())
     val state: StateFlow<ScannerUiState> = _state.asStateFlow()
 
-    private var lastSameContentMillis = 0L
-    private var lastSameContent: String? = null
-    private var lastInvoicePairMillis = 0L
-
-    /** Raw texts already saved in the current invoice session (each at most once). */
-    private val sessionSeenRaws = mutableSetOf<String>()
+    /** Raw texts already in the current pending batch — dedupe per batch. */
+    private val pendingSeenRaws = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
@@ -73,50 +65,17 @@ class ScannerViewModel @Inject constructor(
                 _state.value = _state.value.copy(tags = tags)
             }
         }
-        viewModelScope.launch {
-            settings.activeTagId.collect { id ->
-                _state.value = _state.value.copy(activeTagId = id)
-            }
-        }
     }
 
     /** Called by the controller for every frame that decoded any barcodes. */
     fun onBarcodes(detected: List<DetectedBarcode>) {
-        if (_state.value.pendingScanId != null) return
         if (detected.isEmpty()) return
 
-        // In an active invoice session, each unique raw text is saved exactly once per
-        // session. The session itself groups them.
-        if (_state.value.invoiceSessionId != null) {
-            val novel = detected.filter { it.input.rawText !in sessionSeenRaws }
-            if (novel.isEmpty()) return
-            novel.forEach { sessionSeenRaws += it.input.rawText }
-            viewModelScope.launch {
-                novel.forEach { saveScan(it.input, imageUri = null, viewBox = it.viewBox) }
-            }
-            return
-        }
+        // While chips are visible (not accumulating) and we already have a pending
+        // scan, ignore further detections — user must respond first.
+        if (!_state.value.accumulating && _state.value.pendingScanIds.isNotEmpty()) return
 
-        // Detect e-invoice pair (left + right) in the same frame: save both at once,
-        // auto-tag 發票, skip picker.
-        val left = detected.firstOrNull {
-            eInvoiceParser.parseLeft(it.input.rawText) != null
-        }
-        val right = detected.firstOrNull {
-            it.input.rawText.startsWith("**") &&
-                eInvoiceParser.parseRightItems(it.input.rawText).isNotEmpty()
-        }
-        if (left != null && right != null) {
-            val now = System.currentTimeMillis()
-            if (now - lastInvoicePairMillis < 8_000L) return
-            lastInvoicePairMillis = now
-            lastSameContentMillis = now
-            lastSameContent = left.input.rawText
-            viewModelScope.launch { saveInvoicePair(left, right) }
-            return
-        }
-
-        // Single-barcode flow: pick the one closest to the image center.
+        // Pick one barcode per frame: closest-to-center heuristic from earlier.
         val target = detected.minBy { d ->
             val box = d.viewBox
             if (box == null) Float.MAX_VALUE
@@ -126,21 +85,34 @@ class ScannerViewModel @Inject constructor(
                 kotlin.math.hypot(box.centerX() - meanX, box.centerY() - meanY)
             }
         }
-        onSingleBarcode(target)
+        ingest(target)
     }
 
-    private fun onSingleBarcode(detected: DetectedBarcode) {
+    private fun ingest(detected: DetectedBarcode) {
         val raw = detected.input.rawText
-
         if (eInvoiceParser.isEmptyRightQr(raw)) return
+        if (raw in pendingSeenRaws) return  // dedupe within batch
 
-        val now = System.currentTimeMillis()
-        val cooldown = if (raw == lastSameContent) 8_000L else 800L
-        if (now - lastSameContentMillis < cooldown) return
-        lastSameContentMillis = now
-        lastSameContent = raw
-
-        viewModelScope.launch { saveScan(detected.input, imageUri = null, viewBox = detected.viewBox) }
+        pendingSeenRaws += raw
+        viewModelScope.launch {
+            val scan = makeScanEntity(detected.input, imageUri = null)
+            scanRepo.insert(scan)
+            val flashAt = System.nanoTime()
+            val viewBox = detected.viewBox
+            _state.value = _state.value.copy(
+                pendingScanIds = _state.value.pendingScanIds + scan.id,
+                pendingCount = _state.value.pendingCount + 1,
+                accumulating = false,            // any new scan re-blocks until user responds
+                lastRawText = raw,
+                lastFlashAt = flashAt,
+                lastBoxLeft = viewBox?.left ?: 0f,
+                lastBoxTop = viewBox?.top ?: 0f,
+                lastBoxRight = viewBox?.right ?: 0f,
+                lastBoxBottom = viewBox?.bottom ?: 0f,
+                lastBoxValid = viewBox != null,
+                todayCount = _state.value.todayCount + 1,
+            )
+        }
     }
 
     fun onPickedImages(uris: List<Uri>) {
@@ -151,7 +123,18 @@ class ScannerViewModel @Inject constructor(
                 val storedUri = runCatching { imageStore.importImage(uri) }.getOrNull()
                 val barcodes = imageScanner.scan(uri)
                 if (barcodes.isEmpty()) return@forEach
-                barcodes.forEach { input -> saveScan(input, imageUri = storedUri, viewBox = null) }
+                barcodes.forEach { input ->
+                    val scan = makeScanEntity(input, imageUri = storedUri)
+                    scanRepo.insert(scan)
+                    pendingSeenRaws += scan.rawText
+                    _state.value = _state.value.copy(
+                        pendingScanIds = _state.value.pendingScanIds + scan.id,
+                        pendingCount = _state.value.pendingCount + 1,
+                        accumulating = false,
+                        lastRawText = scan.rawText,
+                        todayCount = _state.value.todayCount + 1,
+                    )
+                }
                 successCount++
             }
             if (successCount == 0) {
@@ -160,95 +143,53 @@ class ScannerViewModel @Inject constructor(
         }
     }
 
+    /** User picked a tag chip → save the entire pending batch with that tag. */
+    fun applyTagToBatch(tagId: UUID) {
+        finishBatch(tagId, "PICKER_AT_SCAN")
+    }
+
+    /** User pressed 「略過」→ save batch with sessionId only, no tag. */
+    fun skipBatch() {
+        finishBatch(tagId = null, via = "SKIP")
+    }
+
+    private fun finishBatch(tagId: UUID?, via: String) {
+        val scanIds = _state.value.pendingScanIds
+        if (scanIds.isEmpty()) return
+        val sessionId = UUID.randomUUID().toString()
+        viewModelScope.launch {
+            scanRepo.applySessionAndTag(scanIds, sessionId, tagId, via)
+        }
+        pendingSeenRaws.clear()
+        _state.value = _state.value.copy(
+            pendingScanIds = emptyList(),
+            pendingCount = 0,
+            accumulating = false,
+        )
+    }
+
+    /** User pressed 「+繼續累積」→ unblock camera, hide chips until next scan. */
+    fun continueAccumulating() {
+        if (_state.value.pendingScanIds.isEmpty()) return
+        _state.value = _state.value.copy(accumulating = true)
+    }
+
+    /**
+     * Called when the scanner screen is leaving (user navigates away).
+     * If a batch is pending, auto-skip so scans aren't stranded without sessionId.
+     */
+    fun onLeaveScreen() {
+        if (_state.value.pendingScanIds.isNotEmpty()) {
+            finishBatch(tagId = null, via = "AUTO_SKIP_ON_LEAVE")
+        }
+    }
+
     fun clearBox() {
         _state.value = _state.value.copy(lastBoxValid = false)
     }
 
-    private suspend fun saveInvoicePair(left: DetectedBarcode, right: DetectedBarcode) {
-        val invoiceTag = tagRepo.byName(INVOICE_TAG_NAME)
-        val flashAt = System.nanoTime()
-        val leftScan = makeScanEntity(left.input, imageUri = null)
-        val rightScan = makeScanEntity(right.input, imageUri = null)
-        scanRepo.insert(leftScan)
-        scanRepo.insert(rightScan)
-        if (invoiceTag != null) {
-            scanRepo.applyTag(leftScan.id, invoiceTag.id, "AUTO_INVOICE")
-            scanRepo.applyTag(rightScan.id, invoiceTag.id, "AUTO_INVOICE")
-        }
-        val parsed = eInvoiceParser.parseLeft(left.input.rawText)
-        val rightCount = eInvoiceParser.parseRightItems(right.input.rawText).size
-        val totalItems = (parsed?.items?.size ?: 0) + rightCount
-        _state.value = _state.value.copy(
-            lastRawText = left.input.rawText,
-            todayCount = _state.value.todayCount + 1, // count the receipt as one event
-            lastFlashAt = flashAt,
-            lastBoxLeft = left.viewBox?.left ?: 0f,
-            lastBoxTop = left.viewBox?.top ?: 0f,
-            lastBoxRight = left.viewBox?.right ?: 0f,
-            lastBoxBottom = left.viewBox?.bottom ?: 0f,
-            lastBoxValid = left.viewBox != null,
-            message = if (parsed != null)
-                "電子發票 ${parsed.invoiceNumber}（NT\$ ${parsed.totalAmountNtd}, $totalItems 項）"
-            else "電子發票（合併左右）",
-        )
-    }
-
-    private suspend fun saveScan(input: BarcodeInput, imageUri: String?, viewBox: android.graphics.RectF?) {
-        val scan = makeScanEntity(input, imageUri)
-        scanRepo.insert(scan)
-        val active = _state.value.activeTagId
-        val sessionActive = _state.value.invoiceSessionId != null
-        val flashAt = System.nanoTime()
-        val urlGuess = guessUrl(scan.rawText)
-
-        val isInvoice = eInvoiceParser.parseLeft(scan.rawText) != null ||
-            (scan.rawText.startsWith("**") &&
-                eInvoiceParser.parseRightItems(scan.rawText).isNotEmpty())
-        val invoiceTag = if (isInvoice || sessionActive) tagRepo.byName(INVOICE_TAG_NAME) else null
-
-        val baseUpdate: (ScannerUiState) -> ScannerUiState = { s ->
-            s.copy(
-                lastFlashAt = flashAt,
-                lastBoxLeft = viewBox?.left ?: 0f,
-                lastBoxTop = viewBox?.top ?: 0f,
-                lastBoxRight = viewBox?.right ?: 0f,
-                lastBoxBottom = viewBox?.bottom ?: 0f,
-                lastBoxValid = viewBox != null,
-                lastRawText = scan.rawText,
-                todayCount = s.todayCount + 1,
-                invoiceSessionScanCount = if (sessionActive) s.invoiceSessionScanCount + 1
-                else s.invoiceSessionScanCount,
-            )
-        }
-        when {
-            sessionActive -> {
-                if (invoiceTag != null) scanRepo.applyTag(scan.id, invoiceTag.id, "INVOICE_SESSION")
-                _state.value = baseUpdate(_state.value).copy(
-                    message = "已加入發票 (#${_state.value.invoiceSessionScanCount + 1})",
-                )
-            }
-            invoiceTag != null -> {
-                scanRepo.applyTag(scan.id, invoiceTag.id, "AUTO_INVOICE")
-                _state.value = baseUpdate(_state.value).copy(
-                    message = "電子發票 (已自動標 發票)",
-                )
-            }
-            active != null -> {
-                val isDup = duplicateDetector.isDuplicate(scan.rawText, active)
-                scanRepo.applyTag(scan.id, active, "AUTO_ACTIVE")
-                _state.value = baseUpdate(_state.value).copy(
-                    lastDuplicate = isDup,
-                    message = scan.rawText.take(50),
-                )
-            }
-            else -> {
-                _state.value = baseUpdate(_state.value).copy(
-                    pendingScanId = scan.id,
-                    pendingIsUrl = urlGuess != null,
-                    pendingUrl = urlGuess,
-                )
-            }
-        }
+    fun consumeMessage() {
+        _state.value = _state.value.copy(message = null)
     }
 
     private fun makeScanEntity(input: BarcodeInput, imageUri: String?): ScanEntity {
@@ -263,72 +204,7 @@ class ScannerViewModel @Inject constructor(
             imageUri = imageUri,
             pinned = false,
             createdAt = Instant.now(),
-            invoiceSessionId = _state.value.invoiceSessionId,
+            sessionId = null,    // assigned at finishBatch
         )
     }
-
-    private fun guessUrl(text: String): String? {
-        val t = text.trim()
-        return when {
-            t.startsWith("http://", ignoreCase = true) -> t
-            t.startsWith("https://", ignoreCase = true) -> t
-            t.matches(Regex("""^[\w-]+(\.[\w-]+)+(/.*)?$""")) -> "https://$t"
-            else -> null
-        }
-    }
-
-    fun applyTagToPending(tagId: UUID) {
-        val scanId = _state.value.pendingScanId ?: return
-        viewModelScope.launch {
-            val raw = scanRepo.byId(scanId)?.rawText
-            scanRepo.applyTag(scanId, tagId, "PICKER_AT_SCAN")
-            val isDup = raw != null && duplicateDetector.isDuplicate(raw, tagId)
-            _state.value = _state.value.copy(
-                pendingScanId = null,
-                pendingIsUrl = false,
-                pendingUrl = null,
-                lastDuplicate = isDup,
-            )
-        }
-    }
-
-    fun clearDuplicate() {
-        _state.value = _state.value.copy(lastDuplicate = false)
-    }
-
-    fun setActiveTag(tagId: UUID?) =
-        viewModelScope.launch { settings.setActiveTag(tagId) }
-
-    fun dismissPending() {
-        _state.value = _state.value.copy(
-            pendingScanId = null,
-            pendingIsUrl = false,
-            pendingUrl = null,
-        )
-    }
-
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null)
-    }
-
-    /** Start a new invoice session. Subsequent scans get the same sessionId. */
-    fun startInvoiceSession() {
-        sessionSeenRaws.clear()
-        _state.value = _state.value.copy(
-            invoiceSessionId = UUID.randomUUID().toString(),
-            invoiceSessionScanCount = 0,
-        )
-    }
-
-    /** End the current session: stops grouping, returns to normal scan flow. */
-    fun endInvoiceSession() {
-        sessionSeenRaws.clear()
-        _state.value = _state.value.copy(
-            invoiceSessionId = null,
-            invoiceSessionScanCount = 0,
-        )
-    }
-
-    /** Start the next invoice in a row (closes current session, opens a new one). */
-    fun nextInvoiceSession() = startInvoiceSession()
 }

@@ -1,9 +1,7 @@
 package tw.aidaris.anyqr.ui.scanner
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -14,24 +12,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,12 +30,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -53,20 +44,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import tw.aidaris.anyqr.data.decode.EInvoiceParser
-
-private val invoiceParser = EInvoiceParser()
-
-private fun friendlySummary(raw: String?): String {
-    if (raw == null) return ""
-    val left = invoiceParser.parseLeft(raw)
-    if (left != null) return "電子發票 ${left.invoiceNumber}（NT\$ ${left.totalAmountNtd}）"
-    if (raw.startsWith("**")) {
-        val items = invoiceParser.parseRightItems(raw)
-        if (items.isNotEmpty()) return "發票明細：${items.joinToString("、") { it.name }.take(28)}"
-    }
-    return raw.take(40)
-}
 
 @Composable
 fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
@@ -92,17 +69,20 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
     ) { uris -> viewModel.onPickedImages(uris) }
 
     val controller = remember { ScannerController(onBarcodes = viewModel::onBarcodes) }
-    DisposableEffect(Unit) { onDispose { controller.close() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            controller.close()
+            // If user navigates away with a pending batch, auto-skip so scans
+            // get a sessionId and don't show as orphans.
+            viewModel.onLeaveScreen()
+        }
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let {
             Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show()
             viewModel.consumeMessage()
         }
-    }
-
-    LaunchedEffect(state.lastDuplicate) {
-        if (state.lastDuplicate) { delay(500); viewModel.clearDuplicate() }
     }
 
     var flashVisible by remember { mutableStateOf(false) }
@@ -129,6 +109,8 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 
+    val chipsVisible = state.pendingCount > 0 && !state.accumulating
+
     Box(Modifier.fillMaxSize()) {
         if (hasPermission) {
             AndroidView(
@@ -136,8 +118,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Transparent tap overlay sits on top of PreviewView — captures taps
-            // that the AndroidView would otherwise swallow.
+            // Tap overlay for focus + visual indicator
             Box(
                 Modifier.fillMaxSize().pointerInput(Unit) {
                     detectTapGestures { offset ->
@@ -158,7 +139,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
-            // Highlight the just-scanned QR with a green box (pixel coords from PreviewView).
+            // Bounding box on the just-scanned QR
             if (state.lastBoxValid) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val pad = 16f
@@ -182,6 +163,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
+            // Top-left: today counter
             Surface(
                 color = Color.Black.copy(alpha = 0.5f),
                 modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
@@ -193,111 +175,56 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 )
             }
 
-            Row(
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = {
-                        if (state.invoiceSessionId == null) viewModel.startInvoiceSession()
-                        else viewModel.endInvoiceSession()
-                    },
-                ) {
-                    Icon(
-                        Icons.Filled.Receipt,
-                        contentDescription = if (state.invoiceSessionId == null) "開始發票模式" else "結束發票模式",
-                        tint = if (state.invoiceSessionId == null) Color.White else Color(0xFF00E676),
-                    )
-                }
-                IconButton(onClick = {
+            // Top-right: image picker (gallery)
+            IconButton(
+                onClick = {
                     pickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
-                }) {
-                    Icon(Icons.Filled.Image, contentDescription = "從圖片選取", tint = Color.White)
-                }
+                },
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+            ) {
+                Icon(Icons.Filled.Image, contentDescription = "從圖片選取", tint = Color.White)
             }
 
-            // Invoice-session control bar: shows when a session is active.
-            if (state.invoiceSessionId != null) {
+            // Mid-bottom indicator while accumulating (chips hidden)
+            if (state.accumulating && state.pendingCount > 0) {
                 Surface(
-                    color = Color(0xFF00695C).copy(alpha = 0.95f),
+                    color = Color(0xFF1B5E20).copy(alpha = 0.9f),
                     contentColor = Color.White,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                        .padding(top = 56.dp, start = 16.dp, end = 16.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            "發票模式 — 已加 ${state.invoiceSessionScanCount} 筆",
-                            color = Color.White,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        Button(
-                            onClick = viewModel::nextInvoiceSession,
-                        ) { Text("下一張") }
-                        Spacer(Modifier.width(8.dp))
-                        Button(
-                            onClick = viewModel::endInvoiceSession,
-                        ) { Text("結束") }
-                    }
-                }
-            }
-
-            if (state.pendingScanId != null) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.35f)),
-                )
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-                ) {
-                    Surface(color = Color.Black.copy(alpha = 0.85f)) {
-                        Text(
-                            text = "已掃到，選擇分類：${friendlySummary(state.lastRawText)}",
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    val url = state.pendingUrl
-                    TagPickerBar(
-                        tags = state.tags,
-                        onPick = viewModel::applyTagToPending,
-                        onSkip = viewModel::dismissPending,
-                        onOpenUrl = if (url != null) {
-                            {
-                                runCatching {
-                                    ctx.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
-                                viewModel.dismissPending()
-                            }
-                        } else null,
+                    Text(
+                        "累積中：${state.pendingCount} 筆 — 掃下一個",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
             }
 
+            // Chip bar (always shown when batch pending and not accumulating)
+            if (chipsVisible) {
+                // Scrim above the chip bar so chips read clearly over preview
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.30f)),
+                )
+                TagPickerBar(
+                    tags = state.tags,
+                    pendingCount = state.pendingCount,
+                    onPick = viewModel::applyTagToBatch,
+                    onSkip = viewModel::skipBatch,
+                    onContinueAccumulating = viewModel::continueAccumulating,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            // Brief green confirmation flash on each accepted scan
             AnimatedVisibility(
                 visible = flashVisible,
                 enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Box(Modifier.fillMaxSize().background(Color.Green.copy(alpha = 0.10f)))
-            }
-
-            AnimatedVisibility(
-                visible = state.lastDuplicate,
-                enter = fadeIn(), exit = fadeOut(),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                Box(Modifier.fillMaxSize().background(Color.Red.copy(alpha = 0.25f)))
             }
         } else {
             Text("需要相機權限", modifier = Modifier.align(Alignment.Center))

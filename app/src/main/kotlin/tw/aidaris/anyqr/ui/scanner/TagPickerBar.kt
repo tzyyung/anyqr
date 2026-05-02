@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -12,10 +13,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,43 +32,28 @@ import java.util.UUID
 @Composable
 fun TagPickerBar(
     tags: List<TagEntity>,
+    pendingCount: Int,
     onPick: (UUID) -> Unit,
     onSkip: () -> Unit,
+    onContinueAccumulating: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenUrl: (() -> Unit)? = null,
 ) {
-    Surface(modifier = modifier.padding(8.dp), tonalElevation = 4.dp) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(8.dp),
+    Surface(
+        color = Color.Black.copy(alpha = 0.85f),
+        contentColor = Color.White,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        androidx.compose.foundation.layout.Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f, fill = false),
-            ) {
-                if (onOpenUrl != null) {
-                    item(key = "open-url") {
-                        AssistChip(
-                            onClick = onOpenUrl,
-                            label = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        Icons.Filled.OpenInBrowser,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("開啟")
-                                }
-                            },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = Color(0xFF1B5E20),
-                                labelColor = Color.White,
-                                leadingIconContentColor = Color.White,
-                            ),
-                        )
-                    }
-                }
+            Text(
+                text = "累積中：$pendingCount 筆 — 點標籤儲存，或繼續累積",
+                color = Color.White,
+            )
+            Spacer(Modifier.size(8.dp))
+
+            // Tag chips row
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(tags, key = { it.id }) { t ->
                     AssistChip(
                         onClick = { onPick(t.id) },
@@ -77,11 +64,28 @@ fun TagPickerBar(
                                 Text(t.name)
                             }
                         },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = Color.White.copy(alpha = 0.95f),
+                            labelColor = Color.Black,
+                        ),
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onSkip) { Text("略過") }
+
+            Spacer(Modifier.size(8.dp))
+
+            // Action row
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onSkip) {
+                    Text("略過 (存為未分類)", color = Color.White)
+                }
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(onClick = onContinueAccumulating) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("繼續累積")
+                }
+            }
         }
     }
 }

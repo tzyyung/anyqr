@@ -154,12 +154,12 @@ class InboxViewModel @Inject constructor(
         val consumed = mutableSetOf<UUID>()
 
         // Pre-pass 0: explicit invoice sessions. Scans sharing a non-null
-        // invoiceSessionId are one logical record. Pick the scan with a
+        // sessionId are one logical record. Pick the scan with a
         // parseable left QR as the "primary"; otherwise the earliest one.
         val sessionRows = mutableListOf<InboxRow>()
         scans
-            .filter { it.invoiceSessionId != null }
-            .groupBy { it.invoiceSessionId!! }
+            .filter { it.sessionId != null }
+            .groupBy { it.sessionId!! }
             .forEach { (_, group) ->
                 val primary = group.firstOrNull { parser.parseLeft(it.rawText) != null }
                     ?: group.minBy { it.createdAt }
@@ -184,7 +184,7 @@ class InboxViewModel @Inject constructor(
         // mark the rest as consumed (hidden from inbox). Skip scans that already
         // belong to an explicit session (handled above).
         val leftWithInvoice = scans
-            .filter { it.invoiceSessionId == null }
+            .filter { it.sessionId == null }
             .mapNotNull { s ->
                 parser.parseLeft(s.rawText)?.let { inv -> s to inv }
             }
@@ -200,14 +200,14 @@ class InboxViewModel @Inject constructor(
             }
 
         val rightCandidates = scans.filter { s ->
-            s.invoiceSessionId == null &&
+            s.sessionId == null &&
                 s.rawText.startsWith("**") &&
                 parser.parseRightItems(s.rawText).isNotEmpty()
         }
         // Barcode scans that decode as Taiwan e-invoice 1D barcodes (15-char fmt).
         // Strong identifier: invoice number — match by content, ignore time window.
         val barcodeByInvoiceNumber = scans
-            .filter { it.invoiceSessionId == null }
+            .filter { it.sessionId == null }
             .mapNotNull { s ->
                 parser.parseBarcodeInvoiceNumber(s.rawText)?.let { num -> s to num }
             }

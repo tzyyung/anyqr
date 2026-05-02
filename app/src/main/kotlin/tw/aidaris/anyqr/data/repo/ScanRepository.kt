@@ -34,4 +34,19 @@ class ScanRepository @Inject constructor(
 
     suspend fun isRecentDuplicate(tagId: UUID, rawText: String, since: Instant): Boolean =
         scanDao.existsRecentInTag(tagId, rawText, since)
+
+    /**
+     * Apply a sessionId to all [scanIds] and (optionally) tag them all with [tagId].
+     * Used when the user finishes a batch by tapping a chip or 略過.
+     */
+    suspend fun applySessionAndTag(scanIds: List<UUID>, sessionId: String, tagId: UUID?, via: String) {
+        if (scanIds.isEmpty()) return
+        scanDao.setSessionForIds(scanIds, sessionId)
+        if (tagId != null) {
+            val now = Instant.now()
+            scanIds.forEach { scanId ->
+                scanTagDao.insert(ScanTagEntity(scanId, tagId, now, via))
+            }
+        }
+    }
 }

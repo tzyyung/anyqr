@@ -48,4 +48,7 @@ interface ScanDao {
 
     @Query("UPDATE scans SET pinned = :pinned WHERE id = :id")
     suspend fun setPinned(id: UUID, pinned: Boolean)
+
+    @Query("UPDATE scans SET sessionId = :sessionId WHERE id IN (:ids)")
+    suspend fun setSessionForIds(ids: List<UUID>, sessionId: String)
 }
