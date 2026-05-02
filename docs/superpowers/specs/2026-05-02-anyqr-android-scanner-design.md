@@ -10,11 +10,14 @@ A native Android QR / barcode scanner for personal use. The motivating use case:
 
 > 平常生活中常會掃 QR：在外面吃飯點菜時掃、上課簽到時掃、看到海報時掃。掃完之後想知道「什麼時候、為了什麼事、掃到什麼」，最好掃完隨手選一下類別就歸納好了。
 
-So anyqr is fundamentally a **personal scan diary** organized by semantic category (用餐 / 上課 / 工作 / 收集 / ...). The core capabilities:
+So anyqr is fundamentally a **personal scan diary + quick-access QR vault** organized by semantic category (用餐 / 搭車 / 上課 / 工作 / 收集 / 票卷 / ...). The product hypothesis is **integration over fragmentation**: today these jobs are split across the camera, a scanner app, a vCard app, the photo gallery, and a "tickets" folder somewhere. anyqr collapses them into one place where every QR a user cares about — past or future, scanned or shown — lives under a tag and is reachable in two or three taps.
+
+The core capabilities:
 
 - **Camera scan**: continuous live scanning. Detected → quick tag picker pops up at the bottom → tap one → done. One-tap categorization.
 - **Image scan**: pick a QR image from device storage (someone sent it via LINE / saved screenshot / photo of a paper ticket) → decode → same tag picker → store. Single or multiple images at once. The original image is copied to app-private storage and linked to the scan, so it can be re-displayed later (see 票卷 use case below).
 - **Show as QR**: any scan in the inbox can be re-displayed as a fullscreen QR for a machine to scan back (e.g., re-using a saved ticket / boarding pass). Defaults to a freshly regenerated clean QR; falls back to the saved original image if the regenerated one doesn't read.
+- **Pin frequently-used QRs**: any scan can be pinned (`★`); pinned scans appear at the top of their tag's view. Combined with App Shortcuts (long-press app icon → top tags), the daily "show me my transit QR" loop is 3 taps from the launcher.
 - **My Card**: a one-screen vCard generator (name / company / title / phone / email / website / address). Stores one personal card; tap to show fullscreen for others to scan; export as PNG for sharing in chat apps.
 - **(Stretch) Share-in**: register share intent so other apps can "share image to anyqr" for decoding.
 - Skip the picker → scan goes into "未分類" inbox; tag later in batch.
@@ -87,6 +90,7 @@ Scan
   parsed_data  : String? (JSON; structured fields per type)
   note         : String?
   image_uri    : String?       -- app-private file URI for the source image (image-scan path always; camera-scan path optional)
+  pinned       : Boolean       -- pinned scans surface at the top of their tag's view
   created_at   : Instant
 
 Tag
@@ -110,6 +114,7 @@ Active tag id lives in DataStore, not in the DB. On first launch, four default t
 | Tag | Template |
 |---|---|
 | 用餐 | `店名:\n地點:\n點了:\n評價:` |
+| 搭車 | `路線/工具:\n備註:` |
 | 上課 | `課程:\n分數:\n心得:` |
 | 工作 | `內容:\n結果:` |
 | 收集 | `來源:\n備註:` |
@@ -153,15 +158,22 @@ Bottom nav (4 destinations): **Scanner**, **Inbox**, **Tags**, **My Card**. A se
 
 - Reverse-chronological list, **grouped by date** (sticky headers: 今天 / 昨天 / 5/1 / 4/28 / ...).
 - Each row: type icon, truncated content **or note (if present, prefer the note since it's what the user wrote)**, tag chips, time-of-day.
-- Tap row → detail bottom sheet (full content, copy, open URL, **edit note**, **show as QR**, delete). Edit-note opens a multi-line text field; if the scan's primary tag has a `note_template` and the note is empty, the template is pre-filled (one tap to clear).
+- Tap row → detail bottom sheet (full content, copy, open URL, **edit note**, **show as QR**, **pin/unpin**, delete). Edit-note opens a multi-line text field; if the scan's primary tag has a `note_template` and the note is empty, the template is pre-filled (one tap to clear).
+- Pinned scans show a `★` in the row.
 - Long-press → multi-select toolbar: **Add tag**, **Remove tag**, **Delete**, **Export selected**.
 - Filters at top: search (raw_text or note contains), filter by tag, filter by parsed_type, date range.
 
 ### Tags
 
 - List of tags with name, color dot, scan count, last-scanned date.
-- Tap tag → tag detail (filtered scan list, date-grouped, plus actions: **Set active**, **Export all**, **Rename**, **Delete**, **Edit dedup window**, **Edit note template**).
+- Tap tag → **tag detail** screen with two sections: **★ 已釘選** (pinned scans, large rows with thumbnail + tap-to-Show-as-QR shortcut) and **最近** (date-grouped recent scans). Plus actions: **Set active**, **Export all**, **Rename**, **Delete**, **Edit dedup window**, **Edit note template**.
 - FAB: **New tag**.
+
+### App shortcuts (long-press app icon)
+
+- Up to 4 dynamic shortcuts, populated with the user's most-used tags (by scan count over the last 30 days).
+- Tapping a shortcut deep-links to that tag's detail screen, pinned section visible.
+- Refreshed in the background on every scan write.
 
 ### My Card
 
@@ -239,10 +251,12 @@ Each step lands a working build on the device. Sequence designed so the dining-l
 8. **Duplicate detection** — per-tag window, edge flash + distinct beep on dupes.
 9. **CSV export** — Inbox multi-select + tag-scoped export via SAF.
 10. **Show as QR** — ZXing dependency; fullscreen overlay reachable from scan detail; brightness max, regenerated QR + 顯示原圖 toggle. Covers the ticket re-display use case.
-11. **My Card** — fourth bottom nav; vCard form + DataStore persistence; uses Show-as-QR overlay; **Save as PNG** via SAF.
-12. **Filters / Tag detail polish** — search, filter by tag/type, date range; tag detail with filtered list and per-tag actions.
-13. **App polish** — settings (default dedup window, clear data), app icon, app name, 繁中 strings sweep.
-14. **(Stretch) Share-in intent** — register `ACTION_SEND` with image MIME so other apps can share to anyqr for decoding.
+11. **Pin + Tag detail** — `pinned` field on Scan; pin/unpin in detail sheet; tag detail screen with ★ 已釘選 + 最近 sections.
+12. **App shortcuts** — dynamic shortcuts API; top tags surface from launcher long-press; deep link to tag detail. The 搭車 daily loop now works end-to-end (long-press icon → 搭車 → tap pinned → Show as QR).
+13. **My Card** — fourth bottom nav; vCard form + DataStore persistence; uses Show-as-QR overlay; **Save as PNG** via SAF.
+14. **Filters polish** — search, filter by tag/type, date range; per-tag actions menu.
+15. **App polish** — settings (default dedup window, clear data), app icon, app name, 繁中 strings sweep.
+16. **(Stretch) Share-in intent** — register `ACTION_SEND` with image MIME so other apps can share to anyqr for decoding.
 
 ## Open questions
 
