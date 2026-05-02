@@ -2,12 +2,18 @@ package tw.aidaris.anyqr.ui.scanner
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,15 +44,26 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 == PackageManager.PERMISSION_GRANTED
         )
     }
-    val launcher = rememberLauncherForActivityResult(
+    val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> hasPermission = granted }
     LaunchedEffect(Unit) {
-        if (!hasPermission) launcher.launch(Manifest.permission.CAMERA)
+        if (!hasPermission) permLauncher.launch(Manifest.permission.CAMERA)
     }
+
+    val pickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+    ) { uris -> viewModel.onPickedImages(uris) }
 
     val controller = remember { ScannerController(onBarcode = viewModel::onBarcode) }
     DisposableEffect(Unit) { onDispose { controller.close() } }
+
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show()
+            viewModel.consumeMessage()
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         if (hasPermission) {
@@ -59,6 +76,17 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 "今日 ${state.todayCount}",
                 modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
             )
+
+            IconButton(
+                onClick = {
+                    pickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+            ) {
+                Icon(Icons.Filled.Image, contentDescription = "從圖片選取")
+            }
 
             if (state.pendingScanId != null) {
                 TagPickerBar(

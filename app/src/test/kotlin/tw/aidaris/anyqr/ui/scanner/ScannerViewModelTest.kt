@@ -46,7 +46,11 @@ class ScannerViewModelTest {
         val settings = mockk<SettingsStore>(relaxed = true)
         every { settings.activeTagId } returns flowOf(null)
 
-        val vm = ScannerViewModel(ScanDecoder(), scanRepo, tagRepo, settings)
+        val vm = ScannerViewModel(
+            ScanDecoder(), scanRepo, tagRepo, settings,
+            imageStore = mockk(relaxed = true),
+            imageScanner = mockk(relaxed = true),
+        )
         vm.state.test {
             // Drain initial state and any in-flight init emissions until we see activeTagId == null.
             var seen = awaitItem()
@@ -73,7 +77,11 @@ class ScannerViewModelTest {
         every { settings.activeTagId } returns flowOf(tagId)
         coEvery { settings.setActiveTag(any()) } returns Unit
 
-        val vm = ScannerViewModel(ScanDecoder(), scanRepo, tagRepo, settings)
+        val vm = ScannerViewModel(
+            ScanDecoder(), scanRepo, tagRepo, settings,
+            imageStore = mockk(relaxed = true),
+            imageScanner = mockk(relaxed = true),
+        )
         vm.state.test {
             var seen = awaitItem()
             while (seen.activeTagId != tagId) seen = awaitItem()

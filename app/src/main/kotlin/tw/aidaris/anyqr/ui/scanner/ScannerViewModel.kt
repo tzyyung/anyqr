@@ -1,5 +1,6 @@
 package tw.aidaris.anyqr.ui.scanner
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -10,7 +11,9 @@ import kotlinx.coroutines.launch
 import tw.aidaris.anyqr.data.db.ScanEntity
 import tw.aidaris.anyqr.data.db.TagEntity
 import tw.aidaris.anyqr.data.decode.BarcodeInput
+import tw.aidaris.anyqr.data.decode.ImageScanner
 import tw.aidaris.anyqr.data.decode.ScanDecoder
+import tw.aidaris.anyqr.data.files.ScanImageStore
 import tw.aidaris.anyqr.data.prefs.SettingsStore
 import tw.aidaris.anyqr.data.repo.ScanRepository
 import tw.aidaris.anyqr.data.repo.TagRepository
@@ -24,6 +27,7 @@ data class ScannerUiState(
     val activeTagId: UUID? = null,
     val todayCount: Int = 0,
     val lastRawText: String? = null,
+    val message: String? = null,
 )
 
 @HiltViewModel
@@ -32,6 +36,8 @@ class ScannerViewModel @Inject constructor(
     private val scanRepo: ScanRepository,
     tagRepo: TagRepository,
     private val settings: SettingsStore,
+    private val imageStore: ScanImageStore,
+    private val imageScanner: ImageScanner,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ScannerUiState())
@@ -56,32 +62,53 @@ class ScannerViewModel @Inject constructor(
         val now = System.currentTimeMillis()
         if (now - lastInsertMillis < 1500) return
         lastInsertMillis = now
+        viewModelScope.launch { saveScan(input, imageUri = null) }
+    }
+
+    fun onPickedImages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
-            val parsed = decoder.decode(input)
-            val scan = ScanEntity(
-                id = UUID.randomUUID(),
-                rawText = parsed.rawText,
-                format = parsed.format.name,
-                parsedType = parsed.parsedType.name,
-                parsedData = parsed.parsedDataJson,
-                note = null, imageUri = null, pinned = false,
-                createdAt = Instant.now(),
-            )
-            scanRepo.insert(scan)
-            val active = _state.value.activeTagId
-            if (active != null) {
-                scanRepo.applyTag(scan.id, active, "AUTO_ACTIVE")
-                _state.value = _state.value.copy(
-                    lastRawText = parsed.rawText,
-                    todayCount = _state.value.todayCount + 1,
-                )
-            } else {
-                _state.value = _state.value.copy(
-                    pendingScanId = scan.id,
-                    lastRawText = parsed.rawText,
-                    todayCount = _state.value.todayCount + 1,
-                )
+            var successCount = 0
+            uris.forEach { uri ->
+                val storedUri = runCatching { imageStore.importImage(uri) }.getOrNull()
+                val barcodes = imageScanner.scan(uri)
+                if (barcodes.isEmpty()) return@forEach
+                barcodes.forEach { input -> saveScan(input, imageUri = storedUri) }
+                successCount++
             }
+            if (successCount == 0) {
+                _state.value = _state.value.copy(message = "圖片中找不到 QR / barcode")
+            }
+        }
+    }
+
+    private suspend fun saveScan(input: BarcodeInput, imageUri: String?) {
+        val parsed = decoder.decode(input)
+        val scan = ScanEntity(
+            id = UUID.randomUUID(),
+            rawText = parsed.rawText,
+            format = parsed.format.name,
+            parsedType = parsed.parsedType.name,
+            parsedData = parsed.parsedDataJson,
+            note = null,
+            imageUri = imageUri,
+            pinned = false,
+            createdAt = Instant.now(),
+        )
+        scanRepo.insert(scan)
+        val active = _state.value.activeTagId
+        if (active != null) {
+            scanRepo.applyTag(scan.id, active, "AUTO_ACTIVE")
+            _state.value = _state.value.copy(
+                lastRawText = parsed.rawText,
+                todayCount = _state.value.todayCount + 1,
+            )
+        } else {
+            _state.value = _state.value.copy(
+                pendingScanId = scan.id,
+                lastRawText = parsed.rawText,
+                todayCount = _state.value.todayCount + 1,
+            )
         }
     }
 
@@ -98,5 +125,9 @@ class ScannerViewModel @Inject constructor(
 
     fun dismissPending() {
         _state.value = _state.value.copy(pendingScanId = null)
+    }
+
+    fun consumeMessage() {
+        _state.value = _state.value.copy(message = null)
     }
 }
