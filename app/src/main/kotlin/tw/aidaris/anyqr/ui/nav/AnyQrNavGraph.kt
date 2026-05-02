@@ -1,0 +1,46 @@
+package tw.aidaris.anyqr.ui.nav
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import tw.aidaris.anyqr.ui.scanner.ScannerScreen
+
+object Routes {
+    const val SCANNER = "scanner"
+}
+
+@Composable
+fun AnyQrNavGraph() {
+    val nav = rememberNavController()
+    val backstack by nav.currentBackStackEntryAsState()
+    val current = backstack?.destination?.route ?: Routes.SCANNER
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = current == Routes.SCANNER,
+                    onClick = { nav.navigate(Routes.SCANNER) },
+                    icon = { Icon(Icons.Filled.QrCodeScanner, null) },
+                    label = { Text("掃描") },
+                )
+            }
+        },
+    ) { padding ->
+        NavHost(nav, startDestination = Routes.SCANNER, modifier = Modifier.padding(padding)) {
+            composable(Routes.SCANNER) { ScannerScreen() }
+        }
+    }
+}
