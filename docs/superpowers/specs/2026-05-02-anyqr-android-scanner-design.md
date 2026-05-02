@@ -65,7 +65,7 @@ This serves the dining log (scan menu → tap [用餐]), event check-in (long-pr
 - **Persistence:** Room (entities), DataStore Preferences (active tag id, settings, My Card profile)
 - **Image storage:** app-private files dir for scan-source image copies; URI stored in `Scan.image_uri`
 - **DI:** Hilt
-- **Min SDK:** 26 (Android 8.0)
+- **Min SDK:** 33 (Android 13). Single user, single device on Android 15 — no need to support legacy. Buys native PhotoPicker, predictive back, no compat shims.
 - **Target SDK:** 35 (Android 15)
 - **Build:** Gradle Kotlin DSL, version catalogs
 
@@ -262,9 +262,11 @@ Each step lands a working build on the device. Sequence designed so the dining-l
 
 None blocking v1. Items deferred:
 
-- Backup / restore (Android Auto Backup is on by default — sufficient for personal use; revisit if data loss happens).
-- Multi-format prioritization when several barcodes in one frame.
-- Localization. Strings file structure supports multiple locales but only 繁中 ships in v1.
+- **Full backup / restore.** v1 relies on Android Auto Backup (4GB on Android 13+, scoped to private files) + manual CSV export. If data-loss risk shows up in real use, v2 adds a zip export/import that bundles the Room DB + image dir.
+- **App lock (PIN / fingerprint).** Not in v1. Self-contained add later via `androidx.biometric` + a "Require unlock" toggle in Settings.
+- **Multi-format prioritization** when several barcodes appear in one frame.
+- **Localization.** Strings file structure supports multiple locales; only 繁中 ships in v1.
+- **Time budget.** Plan assumes evenings over ~1–2 weeks; each implementation step is independently shippable, so partial completion still leaves a usable app.
 
 ## Out of scope (explicitly)
 
