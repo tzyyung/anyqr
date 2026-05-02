@@ -44,6 +44,7 @@ data class ScannerUiState(
     val lastBoxBottom: Float = 0f,
     val lastBoxValid: Boolean = false,
     val message: String? = null,
+    val ocrMode: Boolean = false,
 )
 
 @HiltViewModel
@@ -209,6 +210,43 @@ class ScannerViewModel @Inject constructor(
 
     fun clearBox() {
         _state.value = _state.value.copy(lastBoxValid = false)
+    }
+
+    fun toggleOcrMode() {
+        _state.value = _state.value.copy(ocrMode = !_state.value.ocrMode)
+    }
+
+    /** Live-camera OCR result: ingest each new 字軌+8位 number into the batch. */
+    fun onInvoiceNumbersFromOcr(numbers: List<String>) {
+        if (_state.value.pendingScanIds.isNotEmpty() && !_state.value.accumulating) return
+        val novel = numbers.filter { it !in pendingSeenRaws }
+        if (novel.isEmpty()) return
+        novel.forEach { pendingSeenRaws += it }
+        viewModelScope.launch {
+            novel.forEach { number ->
+                val scan = ScanEntity(
+                    id = UUID.randomUUID(),
+                    rawText = number,
+                    format = ScanFormat.UNKNOWN.name,
+                    parsedType = ParsedType.TEXT.name,
+                    parsedData = null,
+                    note = null,
+                    imageUri = null,
+                    pinned = false,
+                    createdAt = Instant.now(),
+                    sessionId = null,
+                )
+                scanRepo.insert(scan)
+                _state.value = _state.value.copy(
+                    pendingScanIds = _state.value.pendingScanIds + scan.id,
+                    pendingCount = _state.value.pendingCount + 1,
+                    accumulating = false,
+                    lastRawText = number,
+                    lastFlashAt = System.nanoTime(),
+                    todayCount = _state.value.todayCount + 1,
+                )
+            }
+        }
     }
 
     fun consumeMessage() {

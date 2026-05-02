@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -68,15 +69,20 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris -> viewModel.onPickedImages(uris) }
 
-    val controller = remember { ScannerController(onBarcodes = viewModel::onBarcodes) }
+    val controller = remember {
+        ScannerController(
+            onBarcodes = viewModel::onBarcodes,
+            onInvoiceNumbers = viewModel::onInvoiceNumbersFromOcr,
+        )
+    }
     DisposableEffect(Unit) {
         onDispose {
             controller.close()
-            // If user navigates away with a pending batch, auto-skip so scans
-            // get a sessionId and don't show as orphans.
             viewModel.onLeaveScreen()
         }
     }
+    // Push current OCR mode to the controller whenever it changes.
+    LaunchedEffect(state.ocrMode) { controller.setOcrMode(state.ocrMode) }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -175,16 +181,39 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 )
             }
 
-            // Top-right: image picker (gallery)
-            IconButton(
-                onClick = {
+            // Top-right: OCR mode toggle + image picker
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = viewModel::toggleOcrMode) {
+                    Icon(
+                        Icons.Filled.TextFields,
+                        contentDescription = if (state.ocrMode) "結束舊發票模式" else "舊發票模式",
+                        tint = if (state.ocrMode) Color(0xFFFFC107) else Color.White,
+                    )
+                }
+                IconButton(onClick = {
                     pickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
-                },
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-            ) {
-                Icon(Icons.Filled.Image, contentDescription = "從圖片選取", tint = Color.White)
+                }) {
+                    Icon(Icons.Filled.Image, contentDescription = "從圖片選取", tint = Color.White)
+                }
+            }
+
+            // Status banner when OCR mode active
+            if (state.ocrMode) {
+                Surface(
+                    color = Color(0xFFFFC107).copy(alpha = 0.95f),
+                    contentColor = Color.Black,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
+                ) {
+                    Text(
+                        "舊發票模式 — 對準字軌+8位數字",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
             }
 
             // Mid-bottom indicator while accumulating (chips hidden)

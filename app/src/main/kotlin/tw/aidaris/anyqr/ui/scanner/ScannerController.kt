@@ -21,6 +21,8 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import tw.aidaris.anyqr.data.decode.BarcodeInput
 import java.util.concurrent.Executors
 import kotlin.math.hypot
@@ -36,11 +38,24 @@ data class DetectedBarcode(val input: BarcodeInput, val viewBox: RectF?)
 class ScannerController(
     /** All decoded barcodes from a single frame; never empty when called. */
     private val onBarcodes: (List<DetectedBarcode>) -> Unit,
+    /**
+     * Invoked with each unique 字軌+8位 invoice number found in OCR mode.
+     * Called at most once per ~1.5 s while OCR mode is active.
+     */
+    private val onInvoiceNumbers: (List<String>) -> Unit,
 ) {
     private val executor = Executors.newSingleThreadExecutor()
     private val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().build())
+    private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var previewView: PreviewView? = null
     private var camera: Camera? = null
+    @Volatile private var ocrMode: Boolean = false
+    private var lastOcrAtNanos: Long = 0L
+    private val ocrPattern = Regex("""\b([A-Z]{2})[\s\-]?(\d{8})\b""")
+
+    fun setOcrMode(enabled: Boolean) {
+        ocrMode = enabled
+    }
 
     @SuppressLint("UnsafeOptInUsageError")
     fun bind(ctx: Context, owner: LifecycleOwner, view: PreviewView) {
@@ -118,6 +133,27 @@ class ScannerController(
         val rawW = proxy.width
         val rawH = proxy.height
         val img = InputImage.fromMediaImage(media, rotation)
+
+        if (ocrMode) {
+            // Throttle OCR to ~one call per 700ms; full text recognition is heavy.
+            val now = System.nanoTime()
+            if (now - lastOcrAtNanos < 700_000_000L) {
+                proxy.close()
+                return
+            }
+            lastOcrAtNanos = now
+            textRecognizer.process(img)
+                .addOnSuccessListener { result ->
+                    val numbers = ocrPattern.findAll(result.text)
+                        .map { it.groupValues[1] + it.groupValues[2] }
+                        .distinct()
+                        .toList()
+                    if (numbers.isNotEmpty()) onInvoiceNumbers(numbers)
+                }
+                .addOnCompleteListener { proxy.close() }
+            return
+        }
+
         scanner.process(img)
             .addOnSuccessListener { barcodes ->
                 if (barcodes.isNotEmpty()) {
@@ -159,6 +195,7 @@ class ScannerController(
         previewView = null
         executor.shutdown()
         scanner.close()
+        textRecognizer.close()
     }
 }
 
