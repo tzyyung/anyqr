@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">anyqr</string>
+    <string name="nav_scanner">掃描</string>
+    <string name="nav_inbox">收件匣</string>
+    <string name="nav_tags">標籤</string>
+    <string name="nav_my_card">我的卡</string>
+</resources>
