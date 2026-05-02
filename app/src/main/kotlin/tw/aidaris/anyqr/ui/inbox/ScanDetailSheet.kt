@@ -254,7 +254,7 @@ private fun ItemRow(item: EInvoiceItem, ntd: NumberFormat) {
     val unitPrice = item.unitPrice.toLongOrNull()
     val qty = item.quantity.toLongOrNull()
     val qtyPart = if (qty != null && qty != 1L) "× $qty  " else ""
-    val pricePart = if (unitPrice != null) "NT$ ${ntd.format(unitPrice)}" else item.unitPrice
+    val pricePart = if (unitPrice != null) "NT\$ ${ntd.format(unitPrice)}" else item.unitPrice
     val rightText = "$qtyPart$pricePart"
 
     Row(
@@ -266,7 +266,8 @@ private fun ItemRow(item: EInvoiceItem, ntd: NumberFormat) {
             item.name,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
-            maxLines = 2,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
         Text(
             rightText,

@@ -101,11 +101,11 @@ class EInvoiceParser @Inject constructor() {
 
     private fun List<String>.chunkedItems(): List<EInvoiceItem> =
         chunked(3).mapNotNull { c ->
-            val name = c.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = c.getOrNull(0)?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             EInvoiceItem(
                 name = name,
-                quantity = c.getOrNull(1).orEmpty(),
-                unitPrice = c.getOrNull(2).orEmpty(),
+                quantity = c.getOrNull(1).orEmpty().trim(),
+                unitPrice = c.getOrNull(2).orEmpty().trim().trimEnd { it.code !in 0x30..0x39 && it !in setOf('-', '.', ',') },
             )
         }
 
