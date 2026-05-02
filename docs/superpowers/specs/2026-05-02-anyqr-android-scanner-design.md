@@ -17,7 +17,7 @@ So anyqr is fundamentally a **personal scan diary** organized by semantic catego
 - **(Stretch) Share-in**: register share intent so other apps can "share image to anyqr" for decoding.
 - Skip the picker → scan goes into "未分類" inbox; tag later in batch.
 - Wrong tag? Long-press in Inbox to fix.
-- Each scan auto-captures **time** and the QR content; **note** can be added in Inbox later (e.g., "點了滷肉飯").
+- Each scan auto-captures **time** and the QR content; **note** can be added in Inbox later. Each tag has an optional **note template** that fills as a starting skeleton (e.g., 用餐 template: `店名:\n地點:\n點了:\n評價:`; 上課: `課程:\n分數:\n心得:`), so notes stay roughly consistent without forcing structured fields.
 - Per-tag duplicate detection (warn if same QR scanned for the same tag within configurable window).
 - Browse by date or by tag; export to CSV.
 
@@ -89,6 +89,7 @@ Tag
   name                     : String UNIQUE
   color                    : Int (ARGB)
   duplicate_window_seconds : Int        -- 0 = never warn; -1 = always warn (any time within tag); >0 = sliding window seconds
+  note_template            : String?    -- skeleton text inserted into a new scan's note when user opens the editor; nullable = no template
   created_at               : Instant
 
 ScanTag (junction)
@@ -99,7 +100,16 @@ ScanTag (junction)
   PRIMARY KEY (scan_id, tag_id)
 ```
 
-Active tag id lives in DataStore, not in the DB. On first launch, four default tags are seeded: `用餐`, `上課`, `工作`, `收集` (user can rename / delete / add).
+Active tag id lives in DataStore, not in the DB. On first launch, four default tags are seeded with note templates:
+
+| Tag | Template |
+|---|---|
+| 用餐 | `店名:\n地點:\n點了:\n評價:` |
+| 上課 | `課程:\n分數:\n心得:` |
+| 工作 | `內容:\n結果:` |
+| 收集 | `來源:\n備註:` |
+
+User can rename / delete / add tags, and edit each tag's `note_template` from the tag detail screen.
 
 ## Components
 
@@ -135,14 +145,14 @@ Bottom nav: **Scanner**, **Inbox**, **Tags**. A settings icon in the top app bar
 
 - Reverse-chronological list, **grouped by date** (sticky headers: 今天 / 昨天 / 5/1 / 4/28 / ...).
 - Each row: type icon, truncated content **or note (if present, prefer the note since it's what the user wrote)**, tag chips, time-of-day.
-- Tap row → detail bottom sheet (full content, copy, open URL, **edit note**, delete).
+- Tap row → detail bottom sheet (full content, copy, open URL, **edit note**, delete). Edit-note opens a multi-line text field; if the scan's primary tag has a `note_template` and the note is empty, the template is pre-filled (one tap to clear).
 - Long-press → multi-select toolbar: **Add tag**, **Remove tag**, **Delete**, **Export selected**.
 - Filters at top: search (raw_text or note contains), filter by tag, filter by parsed_type, date range.
 
 ### Tags
 
 - List of tags with name, color dot, scan count, last-scanned date.
-- Tap tag → tag detail (filtered scan list, date-grouped, plus actions: **Set active**, **Export all**, **Rename**, **Delete**, **Edit dedup window**).
+- Tap tag → tag detail (filtered scan list, date-grouped, plus actions: **Set active**, **Export all**, **Rename**, **Delete**, **Edit dedup window**, **Edit note template**).
 - FAB: **New tag**.
 
 ### Settings
@@ -194,8 +204,8 @@ Each step lands a working build on the device. Sequence designed so the dining-l
 1. **Scaffold** — Compose project, Hilt, Room, CameraX, ML Kit dependencies; one `Scanner` screen showing camera preview.
 2. **Decode + insert** — wire ML Kit, store every scan into Room with timestamp; transient snackbar with content. (No tags yet.) Already useful: scan menu QRs, they get logged.
 3. **Inbox screen** — list of scans, date-grouped (sticky headers 今天 / 昨天 / 5/1 / ...). Read-only.
-4. **Note editing** — tap a scan in Inbox, edit note in bottom sheet → core dining-log loop complete (scan, then later write what you ate).
-5. **Tags** — Tag CRUD screen; create defaults like 用餐 / 上課 / 工作 / 收集 on first run.
+4. **Note editing** — tap a scan in Inbox, edit note in bottom sheet (multi-line) → core dining-log loop complete (scan, then later write what you ate). Note template comes in step 5 with tags.
+5. **Tags** — Tag CRUD screen; seed defaults (用餐 / 上課 / 工作 / 收集) with note templates on first run; tag detail allows editing template.
 6. **Tag picker on Scanner** — bottom chip bar appears after each detect; tap to tag; auto-dismiss → 未分類. Long-press chip = set active tag.
 7. **Image scan** — gallery icon → PhotoPicker → decode 1 or N images → tag picker just like camera scan.
 8. **Duplicate detection** — per-tag window, edge flash + distinct beep on dupes.
