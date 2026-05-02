@@ -7,9 +7,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Icon
@@ -65,6 +71,13 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 
+    LaunchedEffect(state.lastDuplicate) {
+        if (state.lastDuplicate) {
+            delay(500)
+            viewModel.clearDuplicate()
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         if (hasPermission) {
             AndroidView(
@@ -95,6 +108,14 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                     onSkip = viewModel::dismissPending,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
+            }
+
+            AnimatedVisibility(
+                visible = state.lastDuplicate,
+                enter = fadeIn(), exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Red.copy(alpha = 0.25f)))
             }
         } else {
             Text("需要相機權限", modifier = Modifier.align(Alignment.Center))

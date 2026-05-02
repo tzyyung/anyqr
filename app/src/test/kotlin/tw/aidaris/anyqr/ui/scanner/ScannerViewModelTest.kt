@@ -50,6 +50,7 @@ class ScannerViewModelTest {
             ScanDecoder(), scanRepo, tagRepo, settings,
             imageStore = mockk(relaxed = true),
             imageScanner = mockk(relaxed = true),
+            duplicateDetector = mockk(relaxed = true),
         )
         vm.state.test {
             // Drain initial state and any in-flight init emissions until we see activeTagId == null.
@@ -81,6 +82,7 @@ class ScannerViewModelTest {
             ScanDecoder(), scanRepo, tagRepo, settings,
             imageStore = mockk(relaxed = true),
             imageScanner = mockk(relaxed = true),
+            duplicateDetector = mockk(relaxed = true),
         )
         vm.state.test {
             var seen = awaitItem()

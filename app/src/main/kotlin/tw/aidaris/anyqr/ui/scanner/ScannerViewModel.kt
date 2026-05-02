@@ -13,6 +13,7 @@ import tw.aidaris.anyqr.data.db.TagEntity
 import tw.aidaris.anyqr.data.decode.BarcodeInput
 import tw.aidaris.anyqr.data.decode.ImageScanner
 import tw.aidaris.anyqr.data.decode.ScanDecoder
+import tw.aidaris.anyqr.data.duplicate.DuplicateDetector
 import tw.aidaris.anyqr.data.files.ScanImageStore
 import tw.aidaris.anyqr.data.prefs.SettingsStore
 import tw.aidaris.anyqr.data.repo.ScanRepository
@@ -28,6 +29,7 @@ data class ScannerUiState(
     val todayCount: Int = 0,
     val lastRawText: String? = null,
     val message: String? = null,
+    val lastDuplicate: Boolean = false,
 )
 
 @HiltViewModel
@@ -38,6 +40,7 @@ class ScannerViewModel @Inject constructor(
     private val settings: SettingsStore,
     private val imageStore: ScanImageStore,
     private val imageScanner: ImageScanner,
+    private val duplicateDetector: DuplicateDetector,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ScannerUiState())
@@ -98,10 +101,12 @@ class ScannerViewModel @Inject constructor(
         scanRepo.insert(scan)
         val active = _state.value.activeTagId
         if (active != null) {
+            val isDup = duplicateDetector.isDuplicate(parsed.rawText, active)
             scanRepo.applyTag(scan.id, active, "AUTO_ACTIVE")
             _state.value = _state.value.copy(
                 lastRawText = parsed.rawText,
                 todayCount = _state.value.todayCount + 1,
+                lastDuplicate = isDup,
             )
         } else {
             _state.value = _state.value.copy(
@@ -115,9 +120,15 @@ class ScannerViewModel @Inject constructor(
     fun applyTagToPending(tagId: UUID) {
         val scanId = _state.value.pendingScanId ?: return
         viewModelScope.launch {
+            val raw = scanRepo.byId(scanId)?.rawText
             scanRepo.applyTag(scanId, tagId, "PICKER_AT_SCAN")
-            _state.value = _state.value.copy(pendingScanId = null)
+            val isDup = raw != null && duplicateDetector.isDuplicate(raw, tagId)
+            _state.value = _state.value.copy(pendingScanId = null, lastDuplicate = isDup)
         }
+    }
+
+    fun clearDuplicate() {
+        _state.value = _state.value.copy(lastDuplicate = false)
     }
 
     fun setActiveTag(tagId: UUID?) =
