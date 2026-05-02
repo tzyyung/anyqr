@@ -1,0 +1,57 @@
+package tw.aidaris.anyqr.ui.inbox
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import tw.aidaris.anyqr.data.db.ScanEntity
+import java.util.UUID
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScanDetailSheet(
+    scan: ScanEntity,
+    onDismiss: () -> Unit,
+    onSaveNote: (UUID, String?) -> Unit,
+    onDelete: (UUID) -> Unit,
+) {
+    var note by remember(scan.id) { mutableStateOf(scan.note ?: "") }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(16.dp)) {
+            Text(scan.rawText, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("備註") },
+                minLines = 4, maxLines = 10,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row {
+                TextButton(onClick = { onDelete(scan.id); onDismiss() }) { Text("刪除") }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = {
+                    onSaveNote(scan.id, note.ifBlank { null })
+                    onDismiss()
+                }) { Text("儲存") }
+            }
+        }
+    }
+}

@@ -2,6 +2,7 @@ package tw.aidaris.anyqr.ui.nav
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -15,10 +16,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import tw.aidaris.anyqr.ui.inbox.InboxScreen
 import tw.aidaris.anyqr.ui.scanner.ScannerScreen
 
 object Routes {
     const val SCANNER = "scanner"
+    const val INBOX = "inbox"
 }
 
 @Composable
@@ -36,11 +39,18 @@ fun AnyQrNavGraph() {
                     icon = { Icon(Icons.Filled.QrCodeScanner, null) },
                     label = { Text("掃描") },
                 )
+                NavigationBarItem(
+                    selected = current == Routes.INBOX,
+                    onClick = { nav.navigate(Routes.INBOX) },
+                    icon = { Icon(Icons.Filled.Inbox, null) },
+                    label = { Text("收件匣") },
+                )
             }
         },
     ) { padding ->
         NavHost(nav, startDestination = Routes.SCANNER, modifier = Modifier.padding(padding)) {
             composable(Routes.SCANNER) { ScannerScreen() }
+            composable(Routes.INBOX) { InboxScreen() }
         }
     }
 }
