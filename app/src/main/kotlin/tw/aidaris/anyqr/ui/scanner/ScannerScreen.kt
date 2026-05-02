@@ -1,10 +1,10 @@
 package tw.aidaris.anyqr.ui.scanner
 
 import android.Manifest
-import android.content.pm.PackageManager
-import android.widget.Toast
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,7 +47,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import kotlin.math.min
 
 @Composable
 fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
@@ -72,9 +71,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris -> viewModel.onPickedImages(uris) }
 
-    val controller = remember {
-        ScannerController(onBarcode = viewModel::onBarcode)
-    }
+    val controller = remember { ScannerController(onBarcode = viewModel::onBarcode) }
     DisposableEffect(Unit) { onDispose { controller.close() } }
 
     LaunchedEffect(state.message) {
@@ -97,6 +94,13 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 
+    LaunchedEffect(state.lastFlashAt) {
+        if (state.lastBoxValid) {
+            delay(1500)
+            viewModel.clearBox()
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         if (hasPermission) {
             AndroidView(
@@ -104,19 +108,28 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Center reticle: tells user "aim here". Pulses green for ~280ms after a scan.
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val side = min(size.width, size.height) * 0.55f
-                val left = (size.width - side) / 2f
-                val top = (size.height - side) / 2f
-                val color = if (flashVisible) Color(0xFF00E676) else Color.White.copy(alpha = 0.55f)
-                val strokeW = if (flashVisible) 8f else 4f
-                // Four L-shaped corner brackets so we don't obscure the QR.
-                val arm = side * 0.18f
-                drawCornerBracket(Offset(left, top), arm, color, strokeW, true, true)
-                drawCornerBracket(Offset(left + side, top), arm, color, strokeW, false, true)
-                drawCornerBracket(Offset(left, top + side), arm, color, strokeW, true, false)
-                drawCornerBracket(Offset(left + side, top + side), arm, color, strokeW, false, false)
+            // Highlight the just-scanned QR with a green box (pixel coords from PreviewView).
+            if (state.lastBoxValid) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val pad = 16f
+                    val left = state.lastBoxLeft - pad
+                    val top = state.lastBoxTop - pad
+                    val w = (state.lastBoxRight - state.lastBoxLeft) + 2f * pad
+                    val h = (state.lastBoxBottom - state.lastBoxTop) + 2f * pad
+                    if (w > 0f && h > 0f) {
+                        drawRect(
+                            color = Color(0xFF00E676).copy(alpha = 0.18f),
+                            topLeft = Offset(left, top),
+                            size = Size(w, h),
+                        )
+                        drawRect(
+                            color = Color(0xFF00E676),
+                            topLeft = Offset(left, top),
+                            size = Size(w, h),
+                            style = Stroke(width = 6f),
+                        )
+                    }
+                }
             }
 
             Surface(
@@ -197,41 +210,4 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             Text("需要相機權限", modifier = Modifier.align(Alignment.Center))
         }
     }
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCornerBracket(
-    corner: Offset,
-    armLen: Float,
-    color: Color,
-    strokeWidth: Float,
-    isLeft: Boolean,
-    isTop: Boolean,
-) {
-    val xSign = if (isLeft) 1f else -1f
-    val ySign = if (isTop) 1f else -1f
-    drawLine(
-        color = color,
-        start = corner,
-        end = corner.copy(x = corner.x + xSign * armLen),
-        strokeWidth = strokeWidth,
-    )
-    drawLine(
-        color = color,
-        start = corner,
-        end = corner.copy(y = corner.y + ySign * armLen),
-        strokeWidth = strokeWidth,
-    )
-}
-
-@Suppress("unused") // kept for future use if a real bbox transform lands
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDebugRect(
-    rect: androidx.compose.ui.geometry.Rect,
-    color: Color,
-) {
-    drawRect(
-        color = color,
-        topLeft = Offset(rect.left, rect.top),
-        size = Size(rect.width, rect.height),
-        style = Stroke(width = 4f),
-    )
 }

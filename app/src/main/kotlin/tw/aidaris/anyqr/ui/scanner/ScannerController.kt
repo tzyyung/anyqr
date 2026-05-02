@@ -2,6 +2,7 @@ package tw.aidaris.anyqr.ui.scanner
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.RectF
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -17,21 +18,25 @@ import com.google.mlkit.vision.common.InputImage
 import tw.aidaris.anyqr.data.decode.BarcodeInput
 import java.util.concurrent.Executors
 import kotlin.math.hypot
+import kotlin.math.max
+
+/**
+ * Result handed back for each accepted detection.
+ * `viewBox` is in PreviewView pixels (top-left origin), already accounting for
+ * sensor rotation and FILL_CENTER cropping.
+ */
+data class DetectedBarcode(val input: BarcodeInput, val viewBox: RectF?)
 
 class ScannerController(
-    /**
-     * Called for each accepted detection. The [centerOffset] is normalised to [-1, 1]
-     * relative to the image center on the analysis frame's longer axis — useful only as
-     * a "how centered was the QR?" heuristic. Currently unused by the screen, kept for
-     * potential future cropping/zoom logic.
-     */
-    private val onBarcode: (BarcodeInput) -> Unit,
+    private val onBarcode: (DetectedBarcode) -> Unit,
 ) {
     private val executor = Executors.newSingleThreadExecutor()
     private val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().build())
+    private var previewView: PreviewView? = null
 
     @SuppressLint("UnsafeOptInUsageError")
     fun bind(ctx: Context, owner: LifecycleOwner, view: PreviewView) {
+        previewView = view
         val providerFuture = ProcessCameraProvider.getInstance(ctx)
         providerFuture.addListener({
             val provider = providerFuture.get()
@@ -55,32 +60,87 @@ class ScannerController(
             return
         }
         val rotation = proxy.imageInfo.rotationDegrees
+        val rawW = proxy.width
+        val rawH = proxy.height
         val img = InputImage.fromMediaImage(media, rotation)
         scanner.process(img)
             .addOnSuccessListener { barcodes ->
                 val candidates = barcodes.filter { !it.rawValue.isNullOrEmpty() }
                 if (candidates.isEmpty()) return@addOnSuccessListener
-                // Pick the barcode whose box center is closest to the image center.
-                // Image axes after rotation: width = (rotation in 90/270) ? proxy.height : proxy.width.
+
+                // After rotation, "image space" is what the user sees orientation-wise.
                 val rotated = rotation == 90 || rotation == 270
-                val w = if (rotated) proxy.height else proxy.width
-                val h = if (rotated) proxy.width else proxy.height
-                val cx = w / 2f
-                val cy = h / 2f
+                val rotW = if (rotated) rawH else rawW
+                val rotH = if (rotated) rawW else rawH
+                val cx = rotW / 2f
+                val cy = rotH / 2f
                 val target = candidates.minBy { b ->
                     val box = b.boundingBox
                     if (box == null) Float.MAX_VALUE
                     else hypot(box.exactCenterX() - cx, box.exactCenterY() - cy)
                 }
-                onBarcode(target.toInput())
+
+                val viewBox = target.boundingBox?.let { box ->
+                    val pv = previewView
+                    if (pv == null || pv.width == 0 || pv.height == 0) null
+                    else mapImageBoxToView(
+                        rawLeft = box.left.toFloat(),
+                        rawTop = box.top.toFloat(),
+                        rawRight = box.right.toFloat(),
+                        rawBottom = box.bottom.toFloat(),
+                        rawW = rawW,
+                        rawH = rawH,
+                        rotation = rotation,
+                        viewW = pv.width,
+                        viewH = pv.height,
+                    )
+                }
+                onBarcode(DetectedBarcode(target.toInput(), viewBox))
             }
             .addOnCompleteListener { proxy.close() }
     }
 
     fun close() {
+        previewView = null
         executor.shutdown()
         scanner.close()
     }
+}
+
+/**
+ * Map a bounding box from raw ImageProxy pixel coordinates to PreviewView pixel coordinates.
+ * Handles 0/90/180/270 sensor rotation and PreviewView's default FILL_CENTER scale type
+ * (uniform-scale-to-fill, then center-crop). Back camera only — no horizontal mirror.
+ */
+internal fun mapImageBoxToView(
+    rawLeft: Float, rawTop: Float, rawRight: Float, rawBottom: Float,
+    rawW: Int, rawH: Int,
+    rotation: Int,
+    viewW: Int, viewH: Int,
+): RectF {
+    // Step 1: rotate the box around the image center so the resulting coords match
+    // the orientation the user sees in PreviewView.
+    val (rotW, rotH, rotated) = when (rotation) {
+        90 -> Triple(rawH, rawW, RectF(rawH - rawBottom, rawLeft, rawH - rawTop, rawRight))
+        180 -> Triple(rawW, rawH, RectF(rawW - rawRight, rawH - rawBottom, rawW - rawLeft, rawH - rawTop))
+        270 -> Triple(rawH, rawW, RectF(rawTop, rawW - rawRight, rawBottom, rawW - rawLeft))
+        else -> Triple(rawW, rawH, RectF(rawLeft, rawTop, rawRight, rawBottom))
+    }
+
+    // Step 2: FILL_CENTER scale (cover) — the larger of width/height ratios wins,
+    // then we crop the overflow equally on both sides of the longer axis.
+    val scale = max(viewW.toFloat() / rotW, viewH.toFloat() / rotH)
+    val dispW = rotW * scale
+    val dispH = rotH * scale
+    val offsetX = (dispW - viewW) / 2f
+    val offsetY = (dispH - viewH) / 2f
+
+    return RectF(
+        rotated.left * scale - offsetX,
+        rotated.top * scale - offsetY,
+        rotated.right * scale - offsetX,
+        rotated.bottom * scale - offsetY,
+    )
 }
 
 internal fun Barcode.toInput(): BarcodeInput {
