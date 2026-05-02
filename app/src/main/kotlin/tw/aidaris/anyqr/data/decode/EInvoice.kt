@@ -20,6 +20,8 @@ import javax.inject.Singleton
  *
  * Right QR starts with "**" and continues item details.
  */
+data class EInvoiceItem(val name: String, val quantity: String, val unitPrice: String)
+
 data class EInvoice(
     val invoiceNumber: String,         // e.g. "AB-12345678"
     val isoDate: String,               // "2024-06-01"
@@ -28,7 +30,7 @@ data class EInvoice(
     val totalAmountNtd: Long,
     val buyerTaxId: String?,           // null if 00000000
     val sellerTaxId: String,
-    val items: List<String>,           // item names parsed from the trailing colon-separated section
+    val items: List<EInvoiceItem>,
 )
 
 @Singleton
@@ -67,7 +69,7 @@ class EInvoiceParser @Inject constructor() {
             // Items live after the encrypted block in colon-separated fields
             // Format roughly: ...verifyCode:<encType>:<itemCount>:<encoding>:<name1>:<qty1>:<price1>:<name2>:...
             // We just extract names — index 3, 6, 9, ... (0-indexed within colon-fields after the 4-field header)
-            val items = extractItemNames(raw)
+            val items = extractItems(raw)
 
             EInvoice(
                 invoiceNumber = "${number.substring(0, 2)}-${number.substring(2)}",
@@ -82,23 +84,30 @@ class EInvoiceParser @Inject constructor() {
         }.getOrNull()
     }
 
-    /** Right QR starts with "**" and contains additional item lines. */
-    fun parseRightItemNames(raw: String): List<String> {
+    /** Right QR starts with "**" and contains additional item triples. */
+    fun parseRightItems(raw: String): List<EInvoiceItem> {
         if (!raw.startsWith("**")) return emptyList()
-        // After "**", fields are colon-separated, items appear in groups of 3 (name, qty, price).
-        val fields = raw.substring(2).split(":")
-        return fields.chunked(3).mapNotNull { it.getOrNull(0) }.filter { it.isNotBlank() }
+        return raw.substring(2).split(":").chunkedItems()
     }
 
-    private fun extractItemNames(rawLeft: String): List<String> {
+    private fun extractItems(rawLeft: String): List<EInvoiceItem> {
         val tail = rawLeft.substringAfter(":", missingDelimiterValue = "").ifEmpty { return emptyList() }
         val fields = tail.split(":")
-        // Per 財政部 spec, the colon section after the verify code is:
-        //   <加密驗證資訊2>:<加密類型>:<品項數>:<編碼方式>:<品名1>:<數量1>:<單價1>:<品名2>:...
-        // So skip 4 header fields, then read items in (name, qty, price) triples.
+        // Per 財政部 spec the colon section after the verify code is:
+        //   <加密驗證資訊2>:<銷售類別>:<品項數>:<編碼方式>:<品名1>:<數量1>:<單價1>:<品名2>:...
         if (fields.size < 5) return emptyList()
-        return fields.drop(4).chunked(3).mapNotNull { it.getOrNull(0) }.filter { it.isNotBlank() }
+        return fields.drop(4).chunkedItems()
     }
+
+    private fun List<String>.chunkedItems(): List<EInvoiceItem> =
+        chunked(3).mapNotNull { c ->
+            val name = c.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            EInvoiceItem(
+                name = name,
+                quantity = c.getOrNull(1).orEmpty(),
+                unitPrice = c.getOrNull(2).orEmpty(),
+            )
+        }
 
     /** Returns true if the raw text looks like the left QR of a Taiwan e-invoice. */
     fun looksLikeLeft(raw: String): Boolean = parseLeft(raw) != null

@@ -2,6 +2,7 @@ package tw.aidaris.anyqr.ui.inbox
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -20,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,8 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tw.aidaris.anyqr.data.db.ScanEntity
 import tw.aidaris.anyqr.data.decode.EInvoice
+import tw.aidaris.anyqr.data.decode.EInvoiceItem
 import tw.aidaris.anyqr.data.decode.EInvoiceParser
 import java.text.NumberFormat
 import java.util.Locale
@@ -44,25 +50,39 @@ fun ScanDetailSheet(
     onDelete: (UUID) -> Unit,
     onShowAsQr: (UUID) -> Unit = {},
     onTogglePin: (UUID, Boolean) -> Unit = { _, _ -> },
+    sellerVm: SellerLookupViewModel = hiltViewModel(),
 ) {
     val ctx = LocalContext.current
     var note by remember(scan.id) { mutableStateOf(scan.note ?: "") }
     val openableUrl = remember(scan.rawText) { guessUrl(scan.rawText) }
     val invoice = remember(scan.rawText) { EInvoiceParser().parseLeft(scan.rawText) }
 
+    var renameDialogTaxId by remember { mutableStateOf<String?>(null) }
+
+    // Trigger seller observation if invoice
+    LaunchedEffect(invoice?.sellerTaxId) {
+        invoice?.sellerTaxId?.let { sellerVm.observe(it) }
+    }
+    val sellerName by sellerVm.name.collectAsStateWithLifecycle()
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(16.dp)) {
             if (invoice != null) {
-                EInvoiceCard(invoice = invoice, onLookup = {
-                    runCatching {
-                        ctx.startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://invoice.etax.nat.gov.tw/index.html"),
-                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
-                })
+                EInvoiceCard(
+                    invoice = invoice,
+                    sellerName = sellerName,
+                    onSellerClick = { renameDialogTaxId = invoice.sellerTaxId },
+                    onLookup = {
+                        runCatching {
+                            ctx.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://invoice.etax.nat.gov.tw/index.html"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                )
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(12.dp))
@@ -118,10 +138,47 @@ fun ScanDetailSheet(
             }
         }
     }
+
+    renameDialogTaxId?.let { tid ->
+        var draft by remember(tid) { mutableStateOf(sellerName ?: "") }
+        AlertDialog(
+            onDismissRequest = { renameDialogTaxId = null },
+            title = { Text("命名店家") },
+            text = {
+                Column {
+                    Text(
+                        "統編：$tid",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = draft, onValueChange = { draft = it },
+                        label = { Text("店名") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (draft.isNotBlank()) sellerVm.rename(tid, draft.trim())
+                    renameDialogTaxId = null
+                }) { Text("儲存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameDialogTaxId = null }) { Text("取消") }
+            },
+        )
+    }
 }
 
 @Composable
-private fun EInvoiceCard(invoice: EInvoice, onLookup: () -> Unit) {
+private fun EInvoiceCard(
+    invoice: EInvoice,
+    sellerName: String?,
+    onSellerClick: () -> Unit,
+    onLookup: () -> Unit,
+) {
     val ntd = NumberFormat.getIntegerInstance(Locale.TAIWAN)
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -133,18 +190,81 @@ private fun EInvoiceCard(invoice: EInvoice, onLookup: () -> Unit) {
             kv("發票號碼", invoice.invoiceNumber)
             kv("日期", invoice.isoDate)
             kv("金額", "NT$ ${ntd.format(invoice.totalAmountNtd)}")
-            kv("賣方統編", invoice.sellerTaxId)
+
+            // Seller line is clickable — opens rename dialog.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSellerClick() }
+                    .padding(vertical = 1.dp),
+            ) {
+                Text(
+                    "賣方：",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (sellerName != null) {
+                    Text(
+                        "$sellerName ",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        "(${invoice.sellerTaxId})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        invoice.sellerTaxId,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "點擊命名",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             invoice.buyerTaxId?.let { kv("買方統編", it) }
+
             if (invoice.items.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text("品項", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                invoice.items.forEach { Text("  · $it", style = MaterialTheme.typography.bodySmall) }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "品項",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(2.dp))
+                invoice.items.forEach { item -> ItemRow(item, ntd) }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onLookup, modifier = Modifier.fillMaxWidth()) {
                 Text("在財政部網站查發票")
             }
         }
+    }
+}
+
+@Composable
+private fun ItemRow(item: EInvoiceItem, ntd: NumberFormat) {
+    val unitPrice = item.unitPrice.toLongOrNull()
+    val qty = item.quantity.toLongOrNull()
+    val priceText = if (unitPrice != null) "NT$ ${ntd.format(unitPrice)}" else item.unitPrice
+    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+        Text(
+            item.name,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            if (qty != null && qty != 1L) "× $qty   " else "   ",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(priceText, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

@@ -5,8 +5,8 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 
 @Database(
-    entities = [ScanEntity::class, TagEntity::class, ScanTagEntity::class],
-    version = 1,
+    entities = [ScanEntity::class, TagEntity::class, ScanTagEntity::class, SellerEntity::class],
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -14,4 +14,5 @@ abstract class AnyQrDatabase : RoomDatabase() {
     abstract fun scanDao(): ScanDao
     abstract fun tagDao(): TagDao
     abstract fun scanTagDao(): ScanTagDao
+    abstract fun sellerDao(): SellerDao
 }

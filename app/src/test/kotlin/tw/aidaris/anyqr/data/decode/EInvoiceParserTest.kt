@@ -38,7 +38,18 @@ class EInvoiceParserTest {
     @Test
     fun extractsItemNamesFromLeftTail() {
         val inv = parser.parseLeft(sampleLeft)!!
-        assertThat(inv.items).containsExactly("鉛筆", "橡皮擦").inOrder()
+        assertThat(inv.items.map { it.name }).containsExactly("鉛筆", "橡皮擦").inOrder()
+    }
+
+    @Test
+    fun extractsItemQtyAndPrice() {
+        val inv = parser.parseLeft(sampleLeft)!!
+        val first = inv.items[0]
+        assertThat(first.quantity).isEqualTo("1")
+        assertThat(first.unitPrice).isEqualTo("50")
+        val second = inv.items[1]
+        assertThat(second.quantity).isEqualTo("1")
+        assertThat(second.unitPrice).isEqualTo("14")
     }
 
     @Test
@@ -57,15 +68,17 @@ class EInvoiceParserTest {
     }
 
     @Test
-    fun parsesRightItemNames() {
+    fun parsesRightItems() {
         val right = "**" + "鉛筆:1:50:橡皮擦:1:14:筆記本:2:30"
-        assertThat(parser.parseRightItemNames(right))
-            .containsExactly("鉛筆", "橡皮擦", "筆記本").inOrder()
+        val items = parser.parseRightItems(right)
+        assertThat(items.map { it.name }).containsExactly("鉛筆", "橡皮擦", "筆記本").inOrder()
+        assertThat(items[2].quantity).isEqualTo("2")
+        assertThat(items[2].unitPrice).isEqualTo("30")
     }
 
     @Test
     fun rightWithoutPrefixReturnsEmpty() {
-        assertThat(parser.parseRightItemNames("not a right qr")).isEmpty()
+        assertThat(parser.parseRightItems("not a right qr")).isEmpty()
     }
 
     @Test
@@ -80,6 +93,8 @@ class EInvoiceParserTest {
         assertThat(inv.totalAmountNtd).isEqualTo(0xF0L)  // 240
         assertThat(inv.sellerTaxId).isEqualTo("12345678")
         assertThat(inv.buyerTaxId).isNull()
-        assertThat(inv.items).containsExactly("招牌料理一", "招牌料理二").inOrder()
+        assertThat(inv.items.map { it.name }).containsExactly("招牌料理一", "招牌料理二").inOrder()
+        assertThat(inv.items[0].quantity).isEqualTo("1")
+        assertThat(inv.items[0].unitPrice).isEqualTo("120")
     }
 }
