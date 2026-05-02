@@ -202,7 +202,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
-            // Status banner when OCR mode active
+            // Status banner + alignment guide when OCR mode active
             if (state.ocrMode) {
                 Surface(
                     color = Color(0xFFFFC107).copy(alpha = 0.95f),
@@ -210,8 +210,37 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
                 ) {
                     Text(
-                        "舊發票模式 — 對準字軌+8位數字",
+                        "舊發票模式 — 對準字軌+8位數字（已 2x 放大）",
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+
+                // Horizontal alignment band: "put the text inside this strip"
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val bandHeight = h * 0.10f
+                    val bandTop = (h - bandHeight) / 2f
+                    val bandLeft = w * 0.05f
+                    val bandRight = w * 0.95f
+
+                    // Dim the rest of the screen slightly so the band stands out
+                    drawRect(
+                        color = Color.Black.copy(alpha = 0.30f),
+                        topLeft = Offset(0f, 0f),
+                        size = Size(w, bandTop),
+                    )
+                    drawRect(
+                        color = Color.Black.copy(alpha = 0.30f),
+                        topLeft = Offset(0f, bandTop + bandHeight),
+                        size = Size(w, h - bandTop - bandHeight),
+                    )
+
+                    drawRect(
+                        color = Color(0xFFFFC107),
+                        topLeft = Offset(bandLeft, bandTop),
+                        size = Size(bandRight - bandLeft, bandHeight),
+                        style = Stroke(width = 4f),
                     )
                 }
             }

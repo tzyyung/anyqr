@@ -65,6 +65,14 @@ class ScannerController(
 
     fun setOcrMode(enabled: Boolean) {
         ocrMode = enabled
+        // Auto-zoom in OCR mode so small print is more legible to ML Kit.
+        runCatching {
+            camera?.cameraControl?.setZoomRatio(if (enabled) 2.0f else 1.0f)
+        }
+    }
+
+    fun setZoom(ratio: Float) {
+        runCatching { camera?.cameraControl?.setZoomRatio(ratio) }
     }
 
     @SuppressLint("UnsafeOptInUsageError")
