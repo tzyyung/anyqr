@@ -1,0 +1,51 @@
+package tw.aidaris.anyqr.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+import java.time.Instant
+import java.util.UUID
+
+@Dao
+interface ScanDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(scan: ScanEntity)
+
+    @Update
+    suspend fun update(scan: ScanEntity)
+
+    @Query("DELETE FROM scans WHERE id = :id")
+    suspend fun delete(id: UUID)
+
+    @Query("SELECT * FROM scans WHERE id = :id")
+    suspend fun byId(id: UUID): ScanEntity?
+
+    @Query("SELECT * FROM scans ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<ScanEntity>>
+
+    @Query(
+        """SELECT s.* FROM scans s
+           INNER JOIN scan_tags st ON st.scanId = s.id
+           WHERE st.tagId = :tagId
+           ORDER BY s.pinned DESC, s.createdAt DESC"""
+    )
+    fun observeByTag(tagId: UUID): Flow<List<ScanEntity>>
+
+    @Query(
+        """SELECT EXISTS(
+              SELECT 1 FROM scan_tags st
+              INNER JOIN scans s ON s.id = st.scanId
+              WHERE st.tagId = :tagId AND s.rawText = :rawText AND s.createdAt >= :since
+           )"""
+    )
+    suspend fun existsRecentInTag(tagId: UUID, rawText: String, since: Instant): Boolean
+
+    @Query("UPDATE scans SET note = :note WHERE id = :id")
+    suspend fun updateNote(id: UUID, note: String?)
+
+    @Query("UPDATE scans SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: UUID, pinned: Boolean)
+}
