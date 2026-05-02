@@ -74,6 +74,7 @@ dependencies {
     implementation(libs.camerax.view)
     implementation(libs.mlkit.barcode)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.mlkit.text.recognition.chinese)
     implementation(libs.zxing.core)
     implementation(libs.kotlinx.coroutines.android)
 

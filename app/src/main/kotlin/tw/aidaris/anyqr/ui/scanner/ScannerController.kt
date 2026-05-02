@@ -22,7 +22,7 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import tw.aidaris.anyqr.data.decode.BarcodeInput
 import java.util.concurrent.Executors
 import kotlin.math.hypot
@@ -53,7 +53,9 @@ class ScannerController(
 ) {
     private val executor = Executors.newSingleThreadExecutor()
     private val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().build())
-    private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    // Chinese model also recognises latin/digits, so 字軌+8位 still parses.
+    private val textRecognizer =
+        TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
     private var previewView: PreviewView? = null
     private var camera: Camera? = null
     @Volatile private var ocrMode: Boolean = false

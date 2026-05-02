@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import javax.inject.Inject
@@ -20,7 +20,8 @@ import kotlin.coroutines.resume
 class InvoiceOcrService @Inject constructor(
     @ApplicationContext private val ctx: Context,
 ) {
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val recognizer =
+        TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
 
     /** "TW 04601143" / "TW04601143" / "TW-04601143" all match. */
     private val invoiceNumberRegex = Regex("""\b([A-Z]{2})[\s\-]?(\d{8})\b""")
