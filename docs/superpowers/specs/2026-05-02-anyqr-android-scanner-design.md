@@ -6,25 +6,51 @@
 
 ## Goal
 
-A native Android QR / barcode scanner for personal use, built around three usage modes: **fast event check-in** (continuous, with duplicate warnings), **opportunistic data collection** (scan posters, business cards, products on the go), and **batch organization** (categorize and export afterwards). Secondary goal is to learn modern Android (Kotlin, Jetpack Compose, CameraX, ML Kit).
+A native Android QR / barcode scanner for personal use. The motivating use case:
+
+> 平常生活中常會掃 QR：在外面吃飯點菜時掃、上課簽到時掃、看到海報時掃。掃完之後想知道「什麼時候、為了什麼事、掃到什麼」，最好掃完隨手選一下類別就歸納好了。
+
+So anyqr is fundamentally a **personal scan diary** organized by semantic category (用餐 / 上課 / 工作 / 收集 / ...). The core capabilities:
+
+- **Camera scan**: continuous live scanning. Detected → quick tag picker pops up at the bottom → tap one → done. One-tap categorization.
+- **Image scan**: pick a QR image from device storage (someone sent it via LINE / saved screenshot / etc.) → decode → same tag picker → store. Single or multiple images at once.
+- **(Stretch) Share-in**: register share intent so other apps can "share image to anyqr" for decoding.
+- Skip the picker → scan goes into "未分類" inbox; tag later in batch.
+- Wrong tag? Long-press in Inbox to fix.
+- Each scan auto-captures **time** and the QR content; **note** can be added in Inbox later (e.g., "點了滷肉飯").
+- Per-tag duplicate detection (warn if same QR scanned for the same tag within configurable window).
+- Browse by date or by tag; export to CSV.
+
+Secondary goal: learn modern Android (Kotlin, Compose, CameraX, ML Kit, Room) — but **results first, learning retroactively from working code**.
+
+## Approach: greenfield with reference projects
+
+Build from scratch with a modern stack, but actively read mature open-source scanners to learn patterns and avoid mistakes:
+
+- **[markusfisch/BinaryEye](https://github.com/markusfisch/BinaryEye)** (MIT, 2.1k★) — read for: CameraX setup, ZXing-C++ binding (we use ML Kit instead but the camera plumbing is similar), Room migrations, scanner Fragment / overlay layout, audio feedback, history list, scan-from-image.
+- **[wewewe718/QrAndBarcodeScanner](https://github.com/wewewe718/QrAndBarcodeScanner)** (Unlicense, 841★) — read for: history UI, settings structure.
+
+Reference, don't copy-paste. Both are MIT/public-domain so attributing in `THIRD_PARTY.md` and copying small snippets is legally fine, but we write our own code primarily so we actually learn.
 
 ## Non-goals
 
-- Public Play Store release in v1 (architecture should not preclude it later, but no privacy policy / OAuth verification work now).
-- Multi-user / sync across devices.
+- Public Play Store / F-Droid release in v1 (sideload signed APK; could revisit later).
+- Multi-user / cross-device sync.
 - QR code **generation**.
-- Cloud integrations of any kind in v1 (no Google Sheets, no Notion, no webhooks). Data leaves the device only via explicit user-initiated export.
+- Cloud integrations (Google Sheets, Notion, webhooks). Data leaves the device only via explicit user-initiated CSV export.
 - Background scanning / scheduled scans.
+- URL-based auto-categorization (menu URLs are unreliable; a one-tap tag pick is faster and clearer).
 
 ## Core mental model
 
-**Inbox + Active Tag.**
+**Categorical Tags + Per-Scan Picker.**
 
-- Every scan lands in a single chronological inbox.
-- An optional "active tag" auto-attaches to incoming scans. With no active tag, scans are unlabeled and can be tagged in batch later.
-- Duplicate detection is scoped to the active tag's window (e.g., "warn if same content scanned within this tag in the last 5 minutes" or "ever within this tag").
+- A small set of semantic tags (用餐 / 上課 / 工作 / 收集 / ...) — user-editable, seeded with sensible defaults on first run.
+- Each scan triggers a quick bottom tag picker; tap a chip = categorized; ignore = goes to 未分類; long-press a chip = also pin it as active.
+- Optional "active tag" mode for situations where the same tag would apply to many scans in a row (event check-in, all-day class). Auto-applies + skips the picker.
+- Duplicate detection scoped to a tag's window (warn if same QR scanned within the same tag inside the configured window).
 
-This satisfies both the fast-check-in pattern (set active tag, scan continuously, dupe warnings) and the opportunistic-collection pattern (no active tag, scan freely, organize in inbox later).
+This serves the dining log (scan menu → tap [用餐]), event check-in (long-press [報到] once → continuous), opportunistic collection (scan → tap [收集] or skip → tag later), and class signin (long-press [上課] → continuous).
 
 ## Tech stack
 
@@ -38,17 +64,13 @@ This satisfies both the fast-check-in pattern (set active tag, scan continuously
 
 The app makes **no network requests** in v1. No `INTERNET` permission requested.
 
-Single app module to start; consider modularization (`:core:data`, `:core:ui`, `:feature:scanner`, etc.) only if module count grows beyond what one screen can hold.
-
 ## Architecture
 
 Single-activity app, Compose Navigation. MVVM with three layers:
 
-- **presentation** — Composables + ViewModels exposing `StateFlow<UiState>` and accepting events
+- **presentation** — Composables + ViewModels exposing `StateFlow<UiState>`
 - **domain** — Use cases (introduced only when logic is shared across ViewModels)
 - **data** — Repositories, Room DAOs, DataStore
-
-Side effects (camera, IO) live behind interfaces in `data` so ViewModels remain test-friendly.
 
 ## Data model (Room)
 
@@ -73,78 +95,85 @@ ScanTag (junction)
   scan_id     : UUID (FK Scan)
   tag_id      : UUID (FK Tag)
   applied_at  : Instant
-  applied_via : Enum (AUTO_ACTIVE, MANUAL_BATCH)
+  applied_via : Enum (PICKER_AT_SCAN, AUTO_ACTIVE, MANUAL_BATCH)
   PRIMARY KEY (scan_id, tag_id)
 ```
 
-Active tag id is **not** in the DB; it lives in DataStore.
+Active tag id lives in DataStore, not in the DB. On first launch, four default tags are seeded: `用餐`, `上課`, `工作`, `收集` (user can rename / delete / add).
 
 ## Components
 
 | Component | Responsibility |
 |---|---|
 | `ScannerController` | CameraX setup, preview binding, ImageAnalysis pipeline, torch / focus controls |
-| `ScanDecoder` | Wraps ML Kit `BarcodeScanner`; converts `Barcode` → typed `ParsedScan` (URL, vCard, Wi-Fi, etc.) |
-| `DuplicateDetector` | Given `(raw_text, active_tag_id)`, queries `ScanTag` + tag's `duplicate_window_seconds` to decide if this is a duplicate |
-| `ScanRepository` | CRUD for scans + tags + scan-tag links |
-| `TagRepository` | CRUD for tags, active-tag preference accessor |
-| `Exporter` | Produces CSV / JSON byte streams from a query result; writes via SAF `OutputStream` |
+| `ImageScanner` | Decodes a static `Uri` (or list of `Uri`s) from PhotoPicker / share intent via ML Kit's `InputImage.fromFilePath`; emits the same `ParsedScan` events as camera flow |
+| `ScanDecoder` | Wraps ML Kit `BarcodeScanner`; converts `Barcode` → typed `ParsedScan` |
+| `DuplicateDetector` | Given `(raw_text, tag_id)`, queries `ScanTag` + tag's `duplicate_window_seconds` to decide if duplicate |
+| `ScanRepository` | CRUD for scans + tags + scan-tag links; date-grouped query for Inbox |
+| `TagRepository` | CRUD for tags |
+| `Exporter` | Produces CSV byte stream from a query result; writes via SAF `OutputStream` |
 
 ## Screens (Compose Navigation)
 
-Bottom nav with three destinations: **Scanner**, **Inbox**, **Tags**. A settings icon in the top app bar (visible on every destination) opens a Settings screen.
+Bottom nav: **Scanner**, **Inbox**, **Tags**. A settings icon in the top app bar opens Settings.
 
 ### Scanner
 
 - Full-screen CameraX preview.
-- Top bar: tag chip showing `Active: <tag name>` or `Active: 無`. Tap → bottom sheet to switch / create / clear active tag.
-- Top right: torch toggle.
-- On detect:
-  - Beep + green edge flash + brief toast with truncated content.
-  - If duplicate (per active tag's window): red double-beep + amber toast `"Already scanned X minutes ago in <tag>"`.
-  - No modal, no confirmation. Continuous scanning.
-- Bottom: small counter `"This session: 23 scans (2 dupes)"`. Resets when active tag changes.
+- Top right: **torch toggle** + **gallery icon** (open PhotoPicker for image scan, multi-select allowed).
+- Optional top-left: **active tag chip** (advanced; only shown if user has enabled it). When set, auto-tags incoming scans without showing the picker. Designed for situations like fast event check-in where you'd otherwise tap the same tag 50 times in a row.
+- On detect (camera or image), default flow:
+  - Beep + green edge flash.
+  - Bottom **tag picker bar** slides up: horizontal scrollable chips of all tags, plus `[+ 新 tag]` and `[略過]`. Auto-dismisses after ~4 seconds (= 略過 = goes to 未分類).
+  - Tap a chip → that scan is tagged; bar dismisses; ready for next scan.
+  - Long-press a chip → that scan is tagged AND that tag becomes the new active tag for sticky use.
+- Duplicate detection runs once a tag is selected (or with active tag): red double-beep + amber snackbar `"Already scanned X minutes ago in <tag>"`.
+- Note can be added later in Inbox; not part of scan flow (would slow it down).
+- Bottom counter shows `"Today: 8 scans"` (date-bound). Tap → jumps to Inbox today.
 
 ### Inbox
 
-- Reverse-chronological list of scans.
-- Each row: type icon, truncated content, tag chips, timestamp.
-- Tap row → detail bottom sheet (full content, copy, open URL, edit note, delete).
+- Reverse-chronological list, **grouped by date** (sticky headers: 今天 / 昨天 / 5/1 / 4/28 / ...).
+- Each row: type icon, truncated content **or note (if present, prefer the note since it's what the user wrote)**, tag chips, time-of-day.
+- Tap row → detail bottom sheet (full content, copy, open URL, **edit note**, delete).
 - Long-press → multi-select toolbar: **Add tag**, **Remove tag**, **Delete**, **Export selected**.
-- Filters: search box (raw_text contains), filter by tag, filter by parsed_type.
+- Filters at top: search (raw_text or note contains), filter by tag, filter by parsed_type, date range.
 
 ### Tags
 
-- List of tags: name, color dot, scan count.
-- Tap tag → tag detail (filtered scan list + actions: **Set active**, **Export all**, **Rename**, **Delete**).
+- List of tags with name, color dot, scan count, last-scanned date.
+- Tap tag → tag detail (filtered scan list, date-grouped, plus actions: **Set active**, **Export all**, **Rename**, **Delete**, **Edit dedup window**).
 - FAB: **New tag**.
 
 ### Settings
 
 - Default duplicate window for new tags.
 - Clear all data (with confirmation).
-- About / open-source licenses.
+- About / open-source licenses (auto-generated from dependencies + manual `THIRD_PARTY.md` for reference projects).
 
-## Integrations
-
-### CSV / JSON export
+## CSV export
 
 - Triggered from Inbox multi-select or Tag detail.
 - Uses `ACTION_CREATE_DOCUMENT` (SAF) → user picks destination.
-- CSV header: `timestamp,format,parsed_type,raw_text,note,tags`. Tags joined by `|`. Field-level escaping follows RFC 4180 (fields containing `,`, `"`, or newlines are wrapped in `"` with embedded `"` doubled).
-- JSON: array of scan objects, each containing tags as nested array.
-- All export work happens off the main thread; user sees a small progress indicator for large exports.
+- Header: `timestamp,format,parsed_type,raw_text,note,tags`. Tags joined by `|`. Field-level escaping per RFC 4180.
+- Off main thread; small progress indicator for large exports.
 
-That's it for v1. Sharing via Android Share Sheet, Google Sheets sync, and webhook integrations are deferred.
+JSON export is deferred — CSV covers the dining-log review use case (spreadsheets, drag into Notion, etc.).
 
 ## Error handling
 
 | Surface | Failure | Behavior |
 |---|---|---|
 | Scanner | Camera permission denied | Full-screen rationale + "Open Settings" button |
-| Scanner | ML Kit decode error | Silent retry (frame-level errors are common and noisy) |
-| Inbox / Tags | Room write fails | Toast + log; should be effectively impossible on local DB |
-| Export | SAF write fails | Toast with error message |
+| Scanner | ML Kit decode error (camera) | Silent retry (frame-level errors are common and noisy) |
+| Image scan | No barcode found in image | Snackbar `"圖片中找不到 QR / barcode"`, dismiss picker |
+| Image scan | Multiple barcodes in image | Decode all; each becomes a separate scan, all share the next tag pick |
+| Image scan | Image read fails (corrupt / unsupported) | Skip that file; snackbar lists how many succeeded |
+| Tag rename | Name collision | Inline form error, no save |
+| Tag delete with scans attached | — | Confirmation showing affected count; remove ScanTag rows but keep underlying scans |
+| Active tag deleted while in use | — | Auto-clear active-tag preference on next read |
+| Inbox / Tags | Room write fails | Snackbar + log; effectively impossible on local DB |
+| Export | SAF write fails | Snackbar with error message |
 | Export | User cancels SAF picker | Silent return |
 
 ## Testing strategy
@@ -152,25 +181,54 @@ That's it for v1. Sharing via Android Share Sheet, Google Sheets sync, and webho
 | Layer | Approach |
 |---|---|
 | `ScanDecoder` | Unit tests with hand-crafted `Barcode` test doubles for each parsed_type |
-| `DuplicateDetector` | Unit tests with in-memory clock, fake `ScanTag` entries |
-| `Exporter` | Unit tests asserting CSV / JSON byte output |
+| `DuplicateDetector` | Unit tests with in-memory clock and fake `ScanTag` entries |
+| `Exporter` | Unit tests asserting CSV byte output (RFC 4180 escaping cases) |
 | Repositories | Integration tests against in-memory Room |
 | ViewModels | Test with fake repositories; assert StateFlow emissions via Turbine |
-| `ScannerController` (CameraX + ML Kit integration) | Manual QA — instrumented integration is not worth the effort at v1 scope |
+| `ScannerController`, `ImageScanner`, ML Kit integration | Manual QA — instrumented integration not worth the effort at v1 |
+
+## Implementation order (MVP-first)
+
+Each step lands a working build on the device. Sequence designed so the dining-log use case is usable at the earliest possible step.
+
+1. **Scaffold** — Compose project, Hilt, Room, CameraX, ML Kit dependencies; one `Scanner` screen showing camera preview.
+2. **Decode + insert** — wire ML Kit, store every scan into Room with timestamp; transient snackbar with content. (No tags yet.) Already useful: scan menu QRs, they get logged.
+3. **Inbox screen** — list of scans, date-grouped (sticky headers 今天 / 昨天 / 5/1 / ...). Read-only.
+4. **Note editing** — tap a scan in Inbox, edit note in bottom sheet → core dining-log loop complete (scan, then later write what you ate).
+5. **Tags** — Tag CRUD screen; create defaults like 用餐 / 上課 / 工作 / 收集 on first run.
+6. **Tag picker on Scanner** — bottom chip bar appears after each detect; tap to tag; auto-dismiss → 未分類. Long-press chip = set active tag.
+7. **Image scan** — gallery icon → PhotoPicker → decode 1 or N images → tag picker just like camera scan.
+8. **Duplicate detection** — per-tag window, edge flash + distinct beep on dupes.
+9. **CSV export** — Inbox multi-select + tag-scoped export via SAF.
+10. **Filters / Tag detail** — search, filter by tag/type, date range; tag detail with filtered list and per-tag actions.
+11. **Polish** — settings (default dedup window, clear data), app icon, app name, 繁中 strings sweep.
+12. **(Stretch) Share-in intent** — register `ACTION_SEND` with image MIME so other apps can share to anyqr.
 
 ## Open questions
 
 None blocking v1. Items deferred:
 
-- Backup / restore (Android Auto Backup is on by default and may be sufficient for personal use; revisit if data loss reports happen).
-- Multi-format prioritization when multiple barcodes are present in a single frame.
-- Localization. Project will be set up with a strings file structure that supports multiple locales, but only 繁中 strings are shipped in v1.
+- Backup / restore (Android Auto Backup is on by default — sufficient for personal use; revisit if data loss happens).
+- Multi-format prioritization when several barcodes in one frame.
+- Localization. Strings file structure supports multiple locales but only 繁中 ships in v1.
 
 ## Out of scope (explicitly)
 
-- Cloud sync between user's own devices
-- Google Sheets / Notion / Airtable / webhook integrations (deferred; clean re-add path is a `SyncQueueEntry` table + a per-tag destination config + a WorkManager worker)
+- Cloud sync between devices
+- Google Sheets / Notion / Airtable / webhook integrations (clean re-add path: a `SyncQueueEntry` table + per-tag destination + WorkManager worker; not in v1)
 - Barcode generation
-- Scan history sharing between users
+- Public release of the app
 - Widget / quick-tile entry points
 - Wearable companion
+- URL-based restaurant auto-detection
+
+## Reference reading plan (retroactive learning)
+
+Once the MVP runs, read these to deepen understanding:
+
+- **BinaryEye `app/src/main/kotlin/.../fragment/scanner/`** — how a mature scanner overlay is structured.
+- **BinaryEye `database/`** — Room schema + migration patterns at scale.
+- **BinaryEye `io/`** — how scan data export is structured.
+- **BinaryEye `media/`** — audio feedback for scans (compare with our implementation).
+
+These are not implementation tasks; they are curiosity-driven post-MVP study.
