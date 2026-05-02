@@ -46,10 +46,13 @@ class ScannerController(
     /** All decoded barcodes from a single frame; never empty when called. */
     private val onBarcodes: (List<DetectedBarcode>) -> Unit,
     /**
-     * Invoked with paper invoice numbers found via OCR.
+     * Called for each OCR frame that yielded either a 字軌+8位 invoice number,
+     * a 民國X年Y-Z月 period phrase, or both. [framePeriodCode] may carry a period
+     * even when [matches] is empty (so a follow-up scan focused on the date row
+     * can still update an in-progress batch).
      * Called at most once per ~700 ms while OCR mode is active.
      */
-    private val onPaperInvoices: (List<PaperInvoiceMatch>) -> Unit,
+    private val onPaperInvoices: (matches: List<PaperInvoiceMatch>, framePeriodCode: String?) -> Unit,
 ) {
     private val executor = Executors.newSingleThreadExecutor()
     private val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().build())
@@ -180,7 +183,9 @@ class ScannerController(
                         }
                         .distinctBy { it.number }
                         .toList()
-                    if (matches.isNotEmpty()) onPaperInvoices(matches)
+                    if (matches.isNotEmpty() || periodCode != null) {
+                        onPaperInvoices(matches, periodCode)
+                    }
                 }
                 .addOnCompleteListener { proxy.close() }
             return

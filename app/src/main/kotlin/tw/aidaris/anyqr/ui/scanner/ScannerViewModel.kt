@@ -216,37 +216,64 @@ class ScannerViewModel @Inject constructor(
         _state.value = _state.value.copy(ocrMode = !_state.value.ocrMode)
     }
 
-    /** Live-camera OCR result: ingest each new paper-invoice match into the batch. */
-    fun onPaperInvoicesFromOcr(matches: List<PaperInvoiceMatch>) {
-        if (_state.value.pendingScanIds.isNotEmpty() && !_state.value.accumulating) return
-        val novel = matches.filter { it.number !in pendingSeenRaws }
-        if (novel.isEmpty()) return
-        novel.forEach { pendingSeenRaws += it.number }
+    /**
+     * Live-camera OCR result: ingest each new paper-invoice match into the batch,
+     * and if [framePeriodCode] is provided, retro-fit it onto any existing
+     * paper-invoice scans in the current batch that still lack a period.
+     */
+    fun onPaperInvoicesFromOcr(matches: List<PaperInvoiceMatch>, framePeriodCode: String?) {
+        // Allow follow-up frames (period only) even when chips are showing — they
+        // augment the in-progress batch without creating new pending entries.
+        val canIngestNew = _state.value.pendingScanIds.isEmpty() || _state.value.accumulating
+
         viewModelScope.launch {
-            novel.forEach { match ->
-                val parsedJson = match.periodCode?.let { """{"periodCode":"$it","kind":"paper"}""" }
-                    ?: """{"kind":"paper"}"""
-                val scan = ScanEntity(
-                    id = UUID.randomUUID(),
-                    rawText = match.number,
-                    format = ScanFormat.UNKNOWN.name,
-                    parsedType = ParsedType.TEXT.name,
-                    parsedData = parsedJson,
-                    note = null,
-                    imageUri = null,
-                    pinned = false,
-                    createdAt = Instant.now(),
-                    sessionId = null,
-                )
-                scanRepo.insert(scan)
-                _state.value = _state.value.copy(
-                    pendingScanIds = _state.value.pendingScanIds + scan.id,
-                    pendingCount = _state.value.pendingCount + 1,
-                    accumulating = false,
-                    lastRawText = match.number,
-                    lastFlashAt = System.nanoTime(),
-                    todayCount = _state.value.todayCount + 1,
-                )
+            if (canIngestNew) {
+                val novel = matches.filter { it.number !in pendingSeenRaws }
+                novel.forEach { pendingSeenRaws += it.number }
+                novel.forEach { match ->
+                    val effectivePeriod = match.periodCode ?: framePeriodCode
+                    val parsedJson = effectivePeriod?.let {
+                        """{"periodCode":"$it","kind":"paper"}"""
+                    } ?: """{"kind":"paper"}"""
+                    val scan = ScanEntity(
+                        id = UUID.randomUUID(),
+                        rawText = match.number,
+                        format = ScanFormat.UNKNOWN.name,
+                        parsedType = ParsedType.TEXT.name,
+                        parsedData = parsedJson,
+                        note = null,
+                        imageUri = null,
+                        pinned = false,
+                        createdAt = Instant.now(),
+                        sessionId = null,
+                    )
+                    scanRepo.insert(scan)
+                    _state.value = _state.value.copy(
+                        pendingScanIds = _state.value.pendingScanIds + scan.id,
+                        pendingCount = _state.value.pendingCount + 1,
+                        accumulating = false,
+                        lastRawText = match.number,
+                        lastFlashAt = System.nanoTime(),
+                        todayCount = _state.value.todayCount + 1,
+                    )
+                }
+            }
+
+            // Backfill period onto existing paper-invoice scans in this batch
+            // that don't have one yet.
+            if (framePeriodCode != null && _state.value.pendingScanIds.isNotEmpty()) {
+                _state.value.pendingScanIds.forEach { scanId ->
+                    val scan = scanRepo.byId(scanId) ?: return@forEach
+                    val pd = scan.parsedData
+                    if (pd?.contains("\"kind\":\"paper\"") == true &&
+                        pd.contains("\"periodCode\"") != true
+                    ) {
+                        scanRepo.updateParsedData(
+                            scanId,
+                            """{"periodCode":"$framePeriodCode","kind":"paper"}""",
+                        )
+                    }
+                }
             }
         }
     }
