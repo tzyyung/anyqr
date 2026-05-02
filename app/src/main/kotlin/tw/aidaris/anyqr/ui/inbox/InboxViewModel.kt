@@ -165,8 +165,9 @@ class InboxViewModel @Inject constructor(
                 val mergedItems = rights
                     .flatMap { parser.parseRightItems(it.rawText) }
                     .distinctBy { it.name }
+                // Mark every member of this session (including primary) as consumed
+                // so the second pass doesn't render the primary again from its rawText.
                 group.forEach { consumed += it.id }
-                consumed -= primary.id  // primary is the one we render
                 sessionRows += InboxRow(
                     scan = primary,
                     tags = tagsByScan[primary.id].orEmpty(),
