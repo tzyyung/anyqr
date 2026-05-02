@@ -54,6 +54,7 @@ fun ScanDetailSheet(
     extraRightItems: List<tw.aidaris.anyqr.data.decode.EInvoiceItem> = emptyList(),
     extraScansInSession: List<ScanEntity> = emptyList(),
     sellerVm: SellerLookupViewModel = hiltViewModel(),
+    lotteryVm: LotteryViewModel = hiltViewModel(),
 ) {
     val ctx = LocalContext.current
     var note by remember(scan.id) { mutableStateOf(scan.note ?: "") }
@@ -106,6 +107,13 @@ fun ScanDetailSheet(
                         )
                     }
                 }
+
+                // Lottery section
+                Spacer(Modifier.height(8.dp))
+                LotterySection(
+                    invoice = invoice,
+                    vm = lotteryVm,
+                )
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(12.dp))
@@ -338,6 +346,46 @@ private fun kv(k: String, v: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(v, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun LotterySection(
+    invoice: tw.aidaris.anyqr.data.decode.EInvoice,
+    vm: LotteryViewModel,
+) {
+    val state by vm.state.collectAsStateWithLifecycle()
+
+    // Compute period code (民國年期別) from the invoice ISO date.
+    val periodCode = remember(invoice.isoDate) {
+        val parts = invoice.isoDate.split('-')
+        if (parts.size != 3) null
+        else {
+            val gregYear = parts[0].toIntOrNull() ?: return@remember null
+            val month = parts[1].toIntOrNull() ?: return@remember null
+            val rocYear = gregYear - 1911
+            // 1-2月 → 期別 1, 3-4月 → 2, ... 11-12月 → 6
+            // BUT 統一發票公告期別 = 該期的 "結束月"，所以對獎時要用「期別=該月+1再/2」
+            val period = (month + 1) / 2
+            "%03d%02d".format(rocYear, period)
+        }
+    }
+
+    androidx.compose.material3.OutlinedButton(
+        onClick = {
+            if (periodCode != null) vm.check(invoice.invoiceNumber, periodCode)
+        },
+        enabled = !state.checking && periodCode != null,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        when {
+            state.checking -> Text("查詢中⋯")
+            state.ntdWon != null && state.ntdWon!! > 0 ->
+                Text("🎉 中獎 NT$ ${state.ntdWon}")
+            state.ntdWon != null -> Text("未中獎")
+            state.errorMessage != null -> Text(state.errorMessage!!)
+            else -> Text("對統一發票中獎號碼")
+        }
     }
 }
 
