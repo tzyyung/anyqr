@@ -49,6 +49,7 @@ class TagRepository @Inject constructor(private val tagDao: TagDao) {
             Triple("工作", 0xFF388E3C.toInt(), "內容:\n結果:"),
             Triple("收集", 0xFF5D4037.toInt(), "來源:\n備註:"),
             Triple("票卷", 0xFFD32F2F.toInt(), "用途:\n地點:\n日期時間:\n座位:"),
+            Triple("發票", 0xFF00838F.toInt(), "店家:\n品項:\n備註:"),
         )
         defaults.forEach { (name, color, tpl) ->
             tagDao.insert(TagEntity(UUID.randomUUID(), name, color, 300, tpl, now))

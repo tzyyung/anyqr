@@ -1,0 +1,103 @@
+package tw.aidaris.anyqr.data.decode
+
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Parsed Taiwan MoF e-invoice (電子發票證明聯) data extracted from a left/right QR.
+ * Spec: 財政部「電子發票證明聯一維二維條碼規格」.
+ *
+ * The left QR carries the header (78+ chars ASCII):
+ *   1-10  invoice number (e.g. "AB12345678")
+ *   11-17 ROC date YYYMMDD (民國年, e.g. "1130601" = 2024-06-01)
+ *   18-21 random code (4 digits)
+ *   22-29 sales amount (8 hex chars, NTD before tax)
+ *   30-37 total amount (8 hex chars, NTD with tax)
+ *   38-45 buyer tax id (8 chars, "00000000" if none)
+ *   46-53 seller tax id (8 chars)
+ *   54-77 encrypted verification (24 chars)
+ *   78+   ':<encType>:<itemCount>:<encoding>:<itemNames...>'
+ *
+ * Right QR starts with "**" and continues item details.
+ */
+data class EInvoice(
+    val invoiceNumber: String,         // e.g. "AB-12345678"
+    val isoDate: String,               // "2024-06-01"
+    val randomCode: String,            // "9876"
+    val salesAmountNtd: Long,
+    val totalAmountNtd: Long,
+    val buyerTaxId: String?,           // null if 00000000
+    val sellerTaxId: String,
+    val items: List<String>,           // item names parsed from the trailing colon-separated section
+)
+
+@Singleton
+class EInvoiceParser @Inject constructor() {
+
+    /** Returns null if [raw] doesn't look like a Taiwan e-invoice left QR. */
+    fun parseLeft(raw: String): EInvoice? {
+        if (raw.length < 77) return null
+        // Left QR is ASCII; reject if not.
+        if (!raw.substring(0, 77).all { it.code in 0..0x7F }) return null
+
+        return runCatching {
+            val number = raw.substring(0, 10)
+            // 2-letter prefix + 8-digit number
+            if (!number.substring(0, 2).all { it.isLetter() }) return null
+            if (!number.substring(2, 10).all { it.isDigit() }) return null
+
+            val rocDate = raw.substring(10, 17)
+            if (!rocDate.all { it.isDigit() }) return null
+            val rocYear = rocDate.substring(0, 3).toInt()
+            val month = rocDate.substring(3, 5).toInt()
+            val day = rocDate.substring(5, 7).toInt()
+            if (month !in 1..12 || day !in 1..31) return null
+            val gregYear = rocYear + 1911
+            val isoDate = "%04d-%02d-%02d".format(gregYear, month, day)
+
+            val random = raw.substring(17, 21)
+            if (!random.all { it.isDigit() }) return null
+
+            val sales = raw.substring(21, 29).toLong(16)
+            val total = raw.substring(29, 37).toLong(16)
+
+            val buyer = raw.substring(37, 45).takeIf { it != "00000000" }
+            val seller = raw.substring(45, 53)
+
+            // Items live after the encrypted block in colon-separated fields
+            // Format roughly: ...verifyCode:<encType>:<itemCount>:<encoding>:<name1>:<qty1>:<price1>:<name2>:...
+            // We just extract names — index 3, 6, 9, ... (0-indexed within colon-fields after the 4-field header)
+            val items = extractItemNames(raw)
+
+            EInvoice(
+                invoiceNumber = "${number.substring(0, 2)}-${number.substring(2)}",
+                isoDate = isoDate,
+                randomCode = random,
+                salesAmountNtd = sales,
+                totalAmountNtd = total,
+                buyerTaxId = buyer,
+                sellerTaxId = seller,
+                items = items,
+            )
+        }.getOrNull()
+    }
+
+    /** Right QR starts with "**" and contains additional item lines. */
+    fun parseRightItemNames(raw: String): List<String> {
+        if (!raw.startsWith("**")) return emptyList()
+        // After "**", fields are colon-separated, items appear in groups of 3 (name, qty, price).
+        val fields = raw.substring(2).split(":")
+        return fields.chunked(3).mapNotNull { it.getOrNull(0) }.filter { it.isNotBlank() }
+    }
+
+    private fun extractItemNames(rawLeft: String): List<String> {
+        val tail = rawLeft.substringAfter(":", missingDelimiterValue = "").ifEmpty { return emptyList() }
+        val fields = tail.split(":")
+        // Header: <encType>:<itemCount>:<encoding> then item triples (name/qty/price)
+        if (fields.size < 4) return emptyList()
+        return fields.drop(3).chunked(3).mapNotNull { it.getOrNull(0) }.filter { it.isNotBlank() }
+    }
+
+    /** Returns true if the raw text looks like the left QR of a Taiwan e-invoice. */
+    fun looksLikeLeft(raw: String): Boolean = parseLeft(raw) != null
+}

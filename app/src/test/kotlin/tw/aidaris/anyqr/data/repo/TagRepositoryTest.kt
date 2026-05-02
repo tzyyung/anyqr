@@ -33,11 +33,11 @@ class TagRepositoryTest {
     }
 
     @Test
-    fun seedsSixDefaultsAndIsIdempotent() = runBlocking<Unit> {
+    fun seedsDefaultsAndIsIdempotent() = runBlocking<Unit> {
         repo.seedDefaultsIfEmpty()
         repo.seedDefaultsIfEmpty()
         val tags = repo.observeAll().first().map { it.name }
-        assertThat(tags).containsExactly("用餐", "搭車", "上課", "工作", "收集", "票卷")
+        assertThat(tags).containsExactly("用餐", "搭車", "上課", "工作", "收集", "票卷", "發票")
     }
 
     @Test
