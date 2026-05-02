@@ -133,7 +133,13 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         if (hasPermission) {
             AndroidView(
                 factory = { c -> PreviewView(c).also { controller.bind(c, owner, it) } },
-                modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            // Transparent tap overlay sits on top of PreviewView — captures taps
+            // that the AndroidView would otherwise swallow.
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
                     detectTapGestures { offset ->
                         controller.focusAt(offset.x, offset.y)
                         focusIndicator = offset

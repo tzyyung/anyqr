@@ -62,15 +62,34 @@ class ScannerController(
 
     /** Tap-to-focus at a PreviewView pixel coordinate. */
     fun focusAt(viewX: Float, viewY: Float) {
-        val pv = previewView ?: return
-        val cam = camera ?: return
+        val pv = previewView
+        val cam = camera
+        if (pv == null || cam == null) {
+            android.util.Log.w("anyqr.focus", "focusAt skipped: pv=$pv cam=$cam")
+            return
+        }
         val factory = pv.meteringPointFactory
         val point = factory.createPoint(viewX, viewY)
         val action = FocusMeteringAction.Builder(
             point,
             FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
         ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-        runCatching { cam.cameraControl.startFocusAndMetering(action) }
+        try {
+            val future = cam.cameraControl.startFocusAndMetering(action)
+            future.addListener({
+                runCatching {
+                    val result = future.get()
+                    android.util.Log.d(
+                        "anyqr.focus",
+                        "focus at ($viewX, $viewY) success=${result.isFocusSuccessful}"
+                    )
+                }.onFailure {
+                    android.util.Log.w("anyqr.focus", "focus future failed", it)
+                }
+            }, ContextCompat.getMainExecutor(pv.context))
+        } catch (t: Throwable) {
+            android.util.Log.w("anyqr.focus", "focus call threw", t)
+        }
     }
 
     private fun onAnalyze(proxy: ImageProxy) {

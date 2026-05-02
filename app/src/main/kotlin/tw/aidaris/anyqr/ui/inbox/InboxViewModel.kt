@@ -200,17 +200,29 @@ class InboxViewModel @Inject constructor(
                 s.rawText.startsWith("**") &&
                 parser.parseRightItems(s.rawText).isNotEmpty()
         }
+        // Barcode scans that decode as Taiwan e-invoice 1D barcodes (15-char fmt).
+        // Strong identifier: invoice number — match by content, ignore time window.
+        val barcodeByInvoiceNumber = scans
+            .filter { it.invoiceSessionId == null }
+            .mapNotNull { s ->
+                parser.parseBarcodeInvoiceNumber(s.rawText)?.let { num -> s to num }
+            }
+            .groupBy({ it.second }, { it.first })
 
         // Pre-pass: for each kept left invoice, claim its right-QR mates and remember
         // them in a map. Done BEFORE the row-building iteration so order doesn't matter.
         val matesPerLeft = mutableMapOf<UUID, List<ScanEntity>>()
-        for (left in leftWithInvoice.map { it.first }) {
+        for ((left, invoice) in leftWithInvoice) {
             if (left.id in consumed) continue
             val leftMs = left.createdAt.toEpochMilli()
-            val mates = rightCandidates.filter { right ->
+            val rightMates = rightCandidates.filter { right ->
                 right.id !in consumed &&
                     kotlin.math.abs(right.createdAt.toEpochMilli() - leftMs) <= windowMs
             }
+            // Barcode mates: same invoice number, no time check.
+            val barcodeMates = barcodeByInvoiceNumber[invoice.invoiceNumber].orEmpty()
+                .filter { it.id !in consumed }
+            val mates = rightMates + barcodeMates
             mates.forEach { consumed += it.id }
             matesPerLeft[left.id] = mates
         }

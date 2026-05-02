@@ -113,6 +113,26 @@ class EInvoiceParser @Inject constructor() {
     fun looksLikeLeft(raw: String): Boolean = parseLeft(raw) != null
 
     /**
+     * Parses a Taiwan e-invoice 1D barcode. Format: 5-digit period + 2-letter +
+     * 8-digit invoice number (15 chars total, alphanumeric).
+     * E.g. "11502AB12345678" → period=11502 (民國 115 年 1-2 月), number=AB-12345678.
+     * Returns the invoice number ("AB-12345678") if it matches, else null.
+     */
+    fun parseBarcodeInvoiceNumber(raw: String): String? {
+        if (raw.length != 15) return null
+        val period = raw.substring(0, 5)
+        val number = raw.substring(5, 15)
+        if (!period.all { it.isDigit() }) return null
+        // Period sanity: ROC year > 100, bimonthly period 01..06
+        val rocYear = period.substring(0, 3).toIntOrNull() ?: return null
+        val bimonth = period.substring(3, 5).toIntOrNull() ?: return null
+        if (rocYear !in 100..200 || bimonth !in 1..6) return null
+        if (!number.substring(0, 2).all { it.isLetter() }) return null
+        if (!number.substring(2, 10).all { it.isDigit() }) return null
+        return "${number.substring(0, 2)}-${number.substring(2)}"
+    }
+
+    /**
      * Returns true if [raw] is an e-invoice right QR with no actual item data —
      * i.e. just "**" plus whitespace/padding. These get scanned often (sales QRs always
      * print both squares) but carry no information beyond the marker.

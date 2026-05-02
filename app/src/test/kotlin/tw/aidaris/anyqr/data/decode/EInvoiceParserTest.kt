@@ -82,6 +82,28 @@ class EInvoiceParserTest {
     }
 
     @Test
+    fun parseBarcode_recognisesValid15CharCode() {
+        assertThat(parser.parseBarcodeInvoiceNumber("11502AB12345678")).isEqualTo("AB-12345678")
+        assertThat(parser.parseBarcodeInvoiceNumber("11106AB12345678")).isEqualTo("AB-12345678")
+    }
+
+    @Test
+    fun parseBarcode_rejectsWrongLength() {
+        assertThat(parser.parseBarcodeInvoiceNumber("AB12345678")).isNull()
+        assertThat(parser.parseBarcodeInvoiceNumber("11502AB123456789")).isNull()
+    }
+
+    @Test
+    fun parseBarcode_rejectsBadPeriodOrNumber() {
+        // bimonth 09 invalid (>6)
+        assertThat(parser.parseBarcodeInvoiceNumber("11509AB12345678")).isNull()
+        // first two chars must be letters
+        assertThat(parser.parseBarcodeInvoiceNumber("115021212345678")).isNull()
+        // ROC year too small
+        assertThat(parser.parseBarcodeInvoiceNumber("00102AB12345678")).isNull()
+    }
+
+    @Test
     fun parsesRealRestaurantInvoice() {
         // Real captured QR from a restaurant receipt. Two items: 招牌料理一 and 招牌料理二
         val real = "AB1234567811501152507000000E5000000F00000000012345678" +
