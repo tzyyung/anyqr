@@ -214,6 +214,11 @@ class ScannerViewModel @Inject constructor(
     private var sawEmptyRightInBatch: Boolean = false
 
 
+    /** Invoice numbers (10-char dashless form) we've already confirmed against
+     *  DB this app session. Hits skip the existsByInvoiceNumber call entirely.
+     *  Bounded LRU prevents unbounded growth over a long session. */
+    private val sessionInvoiceCache = android.util.LruCache<String, Boolean>(500)
+
     /** dedupeKey -> last ingest time (ms). Survives across batches so the camera
      *  doesn't keep re-saving whatever's still in front of it after cooldown.
      *  Window-based GC keeps the map bounded. */
@@ -502,19 +507,33 @@ class ScannerViewModel @Inject constructor(
             return
         }
 
-        // For e-invoice scans, check DB for any prior scan of the same invoice
-        // number BEFORE optimistic insert into pendingBatchRaws. Otherwise a
-        // concurrent right-QR ingest would see the optimistic anchor.
+        // For e-invoice scans, check this session's LRU cache first; if hit,
+        // skip the DB call entirely. On miss, run DB existsByInvoiceNumber and
+        // populate the cache (whether duplicate or not — both outcomes mean
+        // we know the answer for this number from now on).
         val invoice10 = invoice10FromKey(key)
         val isLeftQr = key.startsWith("left:")
-        val shouldDedupe = invoice10 != null && when {
-            !scanRepo.existsByInvoiceNumber(invoice10) -> false
-            isLeftQr && !scanRepo.existsLeftQrByInvoiceNumber(invoice10) -> false
-            else -> true
-        }
-        if (shouldDedupe) {
-            _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
-            return
+        if (invoice10 != null && sessionInvoiceCache.get(invoice10) == true) {
+            // Cached as already-existing in DB. Allow left QR to upgrade if we
+            // know it was barcode-only — but only via DB (cache doesn't track
+            // type). Worth a single DB call only in this rare upgrade path.
+            if (isLeftQr && !scanRepo.existsLeftQrByInvoiceNumber(invoice10)) {
+                // upgrade allowed; fall through to insert
+            } else {
+                _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
+                return
+            }
+        } else if (invoice10 != null) {
+            val shouldDedupe = when {
+                !scanRepo.existsByInvoiceNumber(invoice10) -> false
+                isLeftQr && !scanRepo.existsLeftQrByInvoiceNumber(invoice10) -> false
+                else -> true
+            }
+            if (shouldDedupe) {
+                sessionInvoiceCache.put(invoice10, true)
+                _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
+                return
+            }
         }
 
         // All checks passed — commit to insert path.
@@ -523,6 +542,7 @@ class ScannerViewModel @Inject constructor(
         markIngested(key)
         val scan = makeScanEntity(detected.input, imageUri = null)
         scanRepo.insert(scan)
+        if (invoice10 != null) sessionInvoiceCache.put(invoice10, true)
         val flashAt = System.nanoTime()
         val viewBox = detected.viewBox
         val newBoxes = if (viewBox != null) {
@@ -791,9 +811,14 @@ class ScannerViewModel @Inject constructor(
                     val key = "raw:${match.number}"
                     if (key in pendingSeenRaws) continue          // within batch dedupe (silent)
                     if (isRecentlyIngested(key)) continue          // 30s recency (silent)
+                    // Session LRU cache — skip DB call when we already know.
+                    val cached = sessionInvoiceCache.get(match.number) == true
+                    if (cached) {
+                        _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
+                        continue
+                    }
                     if (scanRepo.existsByInvoiceNumber(match.number)) {
-                        // Same invoice already saved earlier (paper or e-invoice
-                        // form). Surface the same hint as live-QR dedupe.
+                        sessionInvoiceCache.put(match.number, true)
                         _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
                         continue
                     }
@@ -822,6 +847,7 @@ class ScannerViewModel @Inject constructor(
                         sessionId = null,
                     )
                     scanRepo.insert(scan)
+                    sessionInvoiceCache.put(match.number, true)
                     _state.value = _state.value.copy(
                         pendingScanIds = _state.value.pendingScanIds + scan.id,
                         pendingCount = _state.value.pendingCount + 1,
