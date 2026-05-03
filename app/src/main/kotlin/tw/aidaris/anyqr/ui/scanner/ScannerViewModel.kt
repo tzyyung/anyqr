@@ -782,21 +782,27 @@ class ScannerViewModel @Inject constructor(
 
         viewModelScope.launch {
             if (canIngestNew) {
-                val novel = matches.filter {
-                    val key = "raw:${it.number}"
-                    key !in pendingSeenRaws && !isRecentlyIngested(key)
-                }
-                novel.forEach {
-                    val key = "raw:${it.number}"
-                    pendingSeenRaws += key
-                    markIngested(key)
-                }
-                novel.forEach { match ->
+                // Workflow: confirm number first (must be 10-char 字軌+8位), then
+                // attach period in follow-up frames. So the dedupe gate runs on
+                // the number alone — DB existsByInvoiceNumber covers both paper
+                // and e-invoice forms (LIKE 'AB12345678%' matches paper rawText
+                // exactly + e-invoice header prefix).
+                for (match in matches) {
+                    val key = "raw:${match.number}"
+                    if (key in pendingSeenRaws) continue          // within batch dedupe (silent)
+                    if (isRecentlyIngested(key)) continue          // 30s recency (silent)
+                    if (scanRepo.existsByInvoiceNumber(match.number)) {
+                        // Same invoice already saved earlier (paper or e-invoice
+                        // form). Surface the same hint as live-QR dedupe.
+                        _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
+                        continue
+                    }
                     val effectivePeriod = match.periodCode ?: framePeriodCode
                     val parsedJson = effectivePeriod?.let {
                         """{"periodCode":"$it","kind":"paper"}"""
                     } ?: """{"kind":"paper"}"""
-                    // Track for status display
+                    pendingSeenRaws += key
+                    markIngested(key)
                     if (_state.value.ocrBatchNumber == null) {
                         _state.value = _state.value.copy(ocrBatchNumber = match.number)
                     }
