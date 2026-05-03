@@ -18,6 +18,15 @@
 
 → 改成**預設 chip 永遠擋住相機 = 強制單筆**，多筆要明確點「+繼續累積」才允許。手抖 / 同時掃到多張的副作用不會默默變成資料污染。
 
+## 跨 session 收合（含紙本）
+
+`mergeInvoicePairs` 最後一個 pass 用 `invoiceOf(row)` 把同 invoice number 的 row 摺成一列。`invoiceOf` 會嘗試三種來源：
+- `parseLeft(rawText)?.invoiceNumber` (電子發票左 QR)
+- `parseBarcodeInvoiceNumber(rawText)` (1D 條碼)
+- `parsedData kind=paper && rawText.length == 10` → dashed form (紙本 OCR)
+
+收合時保留最早 createdAt 的 row 為 primary，preference left QR > barcode > paper（資料最豐富的當主）。`allScanIds` 包含全部底層 scan，整張刪除照常運作。
+
 ## sessionId 是合併的唯一憑據
 
 點 tag / 略過 觸發 `applySessionAndTag` 把整批的 scan 蓋上同一個 UUID。Inbox 渲染時：
@@ -33,6 +42,16 @@
 CODE_39 沒有 check digit，ML Kit 會發出滑動中的部分讀取（前一秒讀「11502AB」，下一秒讀「11502AB1234567」）。原本每個都入庫 → 同一張 barcode 變成多筆假紀錄。
 
 → 對 CODE_39 強制要求通過 `parseBarcodeInvoiceNumber`（15 字 = 5 位期別 + 2 字母 + 8 位數字）。其他 1D barcode（EAN-13 等）保留照常入庫，因為它們有 check digit 比較可靠。
+
+## ingest serialized by Mutex
+
+兩個 frame 解到的 scan（如左 QR + 右 QR）launch 各自的 coroutine，suspend 在 Room DB 查詢時可能交錯：右 QR 看到左 QR 樂觀放入 `pendingBatchRaws` 的 anchor → 通過 anchor gate → 後來左 QR 的 DB 查回 duplicate 被 reject、移除自己 → 右 QR 卻已經 inserted → pending 變成孤兒右 QR + 左 QR 的 duplicate notice 同時可見。
+
+→ ingest 整個路徑用 `Mutex.withLock` 序列化。所有 dedupe + DB 查詢 + insert + state update 對單一 scan 是原子的。Two scans → two sequential transactions。
+
+## Session LRU cache for invoice numbers
+
+`existsByInvoiceNumber` 每個 scan 都查 DB（5-20ms）。連續掃多張累積很慢。`android.util.LruCache<String, Boolean>(500)` 在 VM session 內記住所有 ingest 過的 invoice numbers — 命中直接判 duplicate skip DB；未命中走 DB，populate cache。重啟 / kill app 自然清空。`recentIngestedAt` 30 秒 map 仍保留作為更細粒度的 same-frame 防護。
 
 ## 跨 batch 30 秒 dedupe
 

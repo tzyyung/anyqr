@@ -54,7 +54,7 @@ tw.aidaris.anyqr/
 
 | 類別 | 角色 |
 |------|------|
-| `ScannerViewModel` | **central state owner**。管 pending batch、completeness、cooldown、cross-batch dedupe、URL prompt、seller-OCR 提示 |
+| `ScannerViewModel` | **central state owner**。管 pending batch、completeness、cooldown、cross-batch dedupe、URL prompt、seller-OCR 提示。ingest 路徑由 `Mutex` 序列化避免 race。Session-wide LRU cache (500 entry) 加速 invoice number dedupe |
 | `ScannerController` | CameraX 綁定、ML Kit Barcode + Chinese Text Recognizer、tap-to-focus、torch、zoom、`requestOneShotOcr()` |
 | `ScannerScreen` | UI 組合：相機 PreviewView + 各種 overlay + chip bar + dialogs |
 | `TagPickerBar` | chip 列：tag chips + 略過 + 放棄 + 繼續累積 |
@@ -65,7 +65,7 @@ tw.aidaris.anyqr/
 
 | 類別 | 角色 |
 |------|------|
-| `InboxViewModel` | combine 5 個 Flow (scans/links/tags/selected/filter) → InboxUiState；`mergeInvoicePairs` + `applyFilter` + `sectionByDay` |
+| `InboxViewModel` | combine 5 個 Flow (scans/links/tags/selected/filter) → InboxUiState；`mergeInvoicePairs` (含跨 session 收合，認電子發票 / barcode / 紙本三種 invoice key) + `applyFilter` + `sectionByDay` (pinned 浮頂) |
 | `InboxScreen` | LazyColumn + filter chip 列 + selection top bar |
 | `ScanDetailSheet` | ModalBottomSheet — 依 scan 類型渲染不同卡片 |
 | `SellerLookupViewModel` | observe taxId → SellerEntity name |

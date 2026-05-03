@@ -187,7 +187,7 @@ class InboxFilterAndMergeTest {
     @Test fun mergeInvoicePairs_collapsesPaperInvoiceAcrossSessions() {
         val (vm, db) = newVm()
         val now = Instant.now()
-        // Same paper invoice (AB-12345678) scanned twice in different sessions.
+        // Same paper invoice scanned twice in different sessions.
         // Without paper-aware invoiceOf(), they'd render as two inbox rows.
         val s1 = ScanEntity(
             UUID.randomUUID(), "AB12345678", "UNKNOWN", "TEXT",

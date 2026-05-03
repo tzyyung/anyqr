@@ -10,7 +10,7 @@
 ## 常用指令
 
 ```bash
-export ANDROID_HOME=$HOME/Library/Android/sdk
+export ANDROID_HOME=$HOME/Library/Android/sdk  # adjust for your platform
 
 # 編譯 + 執行所有單元測試
 ./gradlew :app:assembleDebug :app:testDebugUnitTest

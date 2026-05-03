@@ -96,7 +96,7 @@ class EInvoiceParserTest {
     @Test
     fun parseBarcode_recognisesValid15CharCode() {
         assertThat(parser.parseBarcodeInvoiceNumber("11502AB12345678")).isEqualTo("AB-12345678")
-        assertThat(parser.parseBarcodeInvoiceNumber("11106AB12345678")).isEqualTo("AB-12345678")
+        assertThat(parser.parseBarcodeInvoiceNumber("11106CD87654321")).isEqualTo("CD-87654321")
     }
 
     @Test
@@ -117,7 +117,7 @@ class EInvoiceParserTest {
 
     @Test
     fun parsesRealRestaurantInvoice() {
-        // Real captured QR from a restaurant receipt. Two items: 招牌料理一 and 招牌料理二
+        // Realistic-shape (synthetic) restaurant receipt.
         val real = "AB1234567811501152507000000E5000000F00000000012345678" +
             "ABbcJcb1oobyb8Ff4nQNRw==" +
             ":**********:2:2:1:招牌料理一:1:120:招牌料理二:1:120"

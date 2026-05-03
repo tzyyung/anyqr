@@ -4,7 +4,7 @@
 
 - **Package**：`tw.aidaris.anyqr`
 - **App name**（launcher 顯示）：任意碼
-- **Code repo**：`<repo>`
+- **Code repo**：local checkout
 - **Stack**：Kotlin · Jetpack Compose · Material 3 · Hilt · CameraX · ML Kit (Barcode + Chinese Text) · Room · DataStore
 - **min SDK 33 / target 35**
 

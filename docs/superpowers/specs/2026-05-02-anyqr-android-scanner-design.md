@@ -2,7 +2,7 @@
 
 **Date:** 2026-05-02
 **Status:** Draft for review
-**Author:** anson + Claude
+**Author:** anyqr
 
 ## Goal
 
