@@ -151,10 +151,10 @@ data class ScannerUiState(
      *  (already in pending batch, or recently ingested across batches). UI shows a
      *  brief "已掃過" notice so the user knows it wasn't ignored silently. */
     val duplicateNoticeAt: Long = 0L,
-    /** nanoTime stamp emitted when a right-QR ingest is dropped because the batch
-     *  has no invoice-number anchor (left QR / barcode). UI shows a banner asking
-     *  the user to scan the invoice-number side first. */
-    val needsInvoiceAnchorAt: Long = 0L,
+    /** Count of right-QR scans currently buffered in memory waiting for a left
+     *  QR / barcode to anchor them to. UI shows a hint banner so the user knows
+     *  why nothing has flashed yet. */
+    val anchorlessRightCount: Int = 0,
     /** Set when the just-tagged batch contained a URL — prompts the user to open it.
      *  Cleared when user picks 是 or 否. */
     val pendingUrlOpen: String? = null,
@@ -190,6 +190,12 @@ class ScannerViewModel @Inject constructor(
     /** Raw texts of every scan in the current pending batch — used to surface a
      *  URL-open prompt after tag is pressed. */
     private val pendingBatchRaws = mutableListOf<String>()
+
+    /** Right-QR scans (品項-only, no invoice number) detected before any left QR
+     *  / barcode anchor. Held in memory only — not yet inserted to DB. Once an
+     *  anchor arrives, these are flushed into the batch as part of the same
+     *  receipt. Cleared on batch finish / discard / leave-screen. */
+    private val anchorlessRights = mutableListOf<DetectedBarcode>()
 
     /** dedupeKey -> last ingest time (ms). Survives across batches so the camera
      *  doesn't keep re-saving whatever's still in front of it after cooldown.
@@ -366,13 +372,20 @@ class ScannerViewModel @Inject constructor(
         if (detected.input.format == ScanDecoder.FORMAT_CODE_39 &&
             eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null) return
         // Right QR carries items but no invoice number. If the batch doesn't
-        // already have a number anchor (left QR or barcode), the right-only
-        // commit produces an orphan "電子發票明細 without number" row — useless
-        // for lottery + organization. Refuse and prompt the user to scan the
-        // number side first.
+        // already have a number anchor (left QR or barcode), buffer it in memory
+        // — DON'T insert to DB yet. When an anchor eventually arrives we'll
+        // flush these into the batch. (Otherwise they'd land in inbox as orphan
+        // "電子發票明細" without a number — useless for lottery / organization.)
         val isRightQr = raw.startsWith("**") && eInvoiceParser.parseRightItems(raw).isNotEmpty()
         if (isRightQr && !batchHasInvoiceAnchor()) {
-            _state.value = _state.value.copy(needsInvoiceAnchorAt = System.nanoTime())
+            // Dedupe inside the buffer too so the camera staring at the same
+            // right QR doesn't queue 50 copies.
+            if (anchorlessRights.none { it.input.rawText == raw }) {
+                anchorlessRights += detected
+                _state.value = _state.value.copy(
+                    anchorlessRightCount = anchorlessRights.size,
+                )
+            }
             return
         }
         val key = dedupeKey(raw)
@@ -419,9 +432,47 @@ class ScannerViewModel @Inject constructor(
                 lastBoxes = newBoxes,
                 todayCount = _state.value.todayCount + 1,
             )
+            // If this scan provided an invoice-number anchor (left QR or barcode),
+            // flush any right-QR scans we buffered earlier into the same batch.
+            val isAnchor = eInvoiceParser.parseLeft(raw) != null ||
+                eInvoiceParser.parseBarcodeInvoiceNumber(raw) != null
+            if (isAnchor && anchorlessRights.isNotEmpty()) {
+                flushAnchorlessRights()
+            }
             recomputeCompleteness()
             maybeTriggerSellerLookup(raw)
         }
+    }
+
+    /** Insert every buffered anchorless right-QR into DB and add to the current
+     *  batch. Called from ingest() when the first anchor lands. */
+    private suspend fun flushAnchorlessRights() {
+        val pending = anchorlessRights.toList()
+        anchorlessRights.clear()
+        for (right in pending) {
+            val raw = right.input.rawText
+            val key = dedupeKey(raw)
+            if (key in pendingSeenRaws) continue
+            pendingSeenRaws += key
+            pendingBatchRaws += raw
+            markIngested(key)
+            val scan = makeScanEntity(right.input, imageUri = null)
+            scanRepo.insert(scan)
+            val viewBox = right.viewBox
+            val newBoxes = if (viewBox != null) {
+                _state.value.lastBoxes + ScanBox(
+                    viewBox.left, viewBox.top, viewBox.right, viewBox.bottom,
+                    label = typeLabel(right.input),
+                )
+            } else _state.value.lastBoxes
+            _state.value = _state.value.copy(
+                pendingScanIds = _state.value.pendingScanIds + scan.id,
+                pendingCount = _state.value.pendingCount + 1,
+                lastBoxes = newBoxes,
+                todayCount = _state.value.todayCount + 1,
+            )
+        }
+        _state.value = _state.value.copy(anchorlessRightCount = 0)
     }
 
     /** If [raw] is an e-invoice left QR with a seller we don't have a name for yet,
@@ -544,6 +595,7 @@ class ScannerViewModel @Inject constructor(
         val urlPrompt = if (via != "AUTO_SKIP_ON_LEAVE") firstUrlInBatch() else null
         pendingSeenRaws.clear()
         pendingBatchRaws.clear()
+        anchorlessRights.clear()
         _state.value = _state.value.copy(
             pendingScanIds = emptyList(),
             pendingCount = 0,
@@ -552,6 +604,7 @@ class ScannerViewModel @Inject constructor(
             ocrBatchPeriodCode = null,
             completeness = BatchCompleteness(CompletenessStatus.EMPTY, ""),
             lastBoxes = emptyList(),
+            anchorlessRightCount = 0,
             pendingUrlOpen = urlPrompt,
         )
         // AUTO_SKIP_ON_LEAVE doesn't deserve a cooldown — user is leaving anyway.
@@ -593,6 +646,7 @@ class ScannerViewModel @Inject constructor(
         }
         pendingSeenRaws.clear()
         pendingBatchRaws.clear()
+        anchorlessRights.clear()
         _state.value = _state.value.copy(
             pendingScanIds = emptyList(),
             pendingCount = 0,
@@ -601,6 +655,7 @@ class ScannerViewModel @Inject constructor(
             ocrBatchPeriodCode = null,
             completeness = BatchCompleteness(CompletenessStatus.EMPTY, ""),
             lastBoxes = emptyList(),
+            anchorlessRightCount = 0,
             todayCount = (_state.value.todayCount - scanIds.size).coerceAtLeast(0),
         )
     }
@@ -618,6 +673,12 @@ class ScannerViewModel @Inject constructor(
     fun onLeaveScreen() {
         if (_state.value.pendingScanIds.isNotEmpty()) {
             finishBatch(tagId = null, via = "AUTO_SKIP_ON_LEAVE")
+        }
+        // Right-QR buffer with no anchor never made it to DB — drop it on the
+        // floor, the user already navigated away.
+        if (anchorlessRights.isNotEmpty()) {
+            anchorlessRights.clear()
+            _state.value = _state.value.copy(anchorlessRightCount = 0)
         }
     }
 

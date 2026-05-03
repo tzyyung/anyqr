@@ -164,14 +164,6 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 
-    var anchorNoticeVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(state.needsInvoiceAnchorAt) {
-        if (state.needsInvoiceAnchorAt != 0L) {
-            anchorNoticeVisible = true
-            delay(2000)
-            anchorNoticeVisible = false
-        }
-    }
 
     LaunchedEffect(state.lastFlashAt) {
         if (state.lastBoxes.isNotEmpty()) {
@@ -485,17 +477,17 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
-            // Right-QR-before-anchor notice — orange so it stands apart from
-            // the duplicate notice. Tells the user to scan the invoice-number
-            // side first.
-            if (anchorNoticeVisible) {
+            // Anchorless right QR(s) buffered — show a persistent hint banner
+            // so the user knows we have品項 stashed waiting for them to scan
+            // the invoice-number side.
+            if (state.anchorlessRightCount > 0) {
                 Surface(
                     color = Color(0xFFE65100).copy(alpha = 0.95f),
                     contentColor = Color.White,
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 96.dp),
                 ) {
                     Text(
-                        "請先掃發票號碼那一面（左 QR 或下方條碼）",
+                        "已暫存 ${state.anchorlessRightCount} 筆品項，請掃發票號碼那一面",
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
