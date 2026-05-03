@@ -228,6 +228,10 @@ fun InboxScreen(
             confirmButton = {},
         )
     } else if (bulkLottery.finished) {
+        val checkedCount = bulkLottery.periodSummary
+            .filter { it.xmlAvailable }
+            .sumOf { it.invoiceCount }
+        val pendingCount = bulkLottery.totalEligible - checkedCount
         AlertDialog(
             onDismissRequest = viewModel::clearBulkLotteryResult,
             title = {
@@ -235,6 +239,7 @@ fun InboxScreen(
                     when {
                         bulkLottery.errorMessage != null -> "對獎失敗"
                         bulkLottery.totalNtdWon > 0 -> "🎉 共中 NT$ ${bulkLottery.totalNtdWon}"
+                        checkedCount == 0 && pendingCount > 0 -> "尚無公開獎號"
                         else -> "都沒中獎"
                     }
                 )
@@ -245,11 +250,51 @@ fun InboxScreen(
                         Text(bulkLottery.errorMessage!!)
                     } else {
                         Text(
-                            "共檢查 ${bulkLottery.totalEligible} 張，中 ${bulkLottery.wins.size} 張",
+                            "共 ${bulkLottery.totalEligible} 張，已對獎 $checkedCount 張，中 ${bulkLottery.wins.size} 張",
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                        if (pendingCount > 0) {
+                            Text(
+                                "另 $pendingCount 張尚未開獎或未在公開資料",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (bulkLottery.periodSummary.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "依期別",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            bulkLottery.periodSummary.forEach { s ->
+                                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+                                    Text(
+                                        formatPeriod(s.periodCode),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        if (!s.xmlAvailable) "${s.invoiceCount} 張・尚無獎號"
+                                        else "${s.invoiceCount} 張・中 ${s.winCount}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (!s.xmlAvailable)
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        else if (s.winCount > 0)
+                                            MaterialTheme.colorScheme.primary
+                                        else
+                                            MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
                         if (bulkLottery.wins.isNotEmpty()) {
                             Spacer(Modifier.height(8.dp))
+                            Text(
+                                "中獎清單",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                             bulkLottery.wins.forEach { w ->
                                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                                     Text(

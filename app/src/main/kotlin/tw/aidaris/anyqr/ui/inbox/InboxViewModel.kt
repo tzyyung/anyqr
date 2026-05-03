@@ -59,6 +59,14 @@ data class BulkWin(
     val isPaper: Boolean,
 )
 
+data class PeriodCheckSummary(
+    val periodCode: String,
+    val invoiceCount: Int,
+    /** False = period code not in the XML feed (yet to be drawn, or aged out). */
+    val xmlAvailable: Boolean,
+    val winCount: Int,
+)
+
 data class BulkLotteryResult(
     val checking: Boolean = false,
     val totalEligible: Int = 0,
@@ -67,6 +75,9 @@ data class BulkLotteryResult(
     val errorMessage: String? = null,
     /** Set to true once a check has finished (success or failure) so the UI can decide to show results. */
     val finished: Boolean = false,
+    /** Per-period breakdown so the user can see which periods were actually
+     *  matched vs missing from the XML. */
+    val periodSummary: List<PeriodCheckSummary> = emptyList(),
 )
 
 @HiltViewModel
@@ -207,20 +218,36 @@ class InboxViewModel @Inject constructor(
             val periodMap = periodList.associateBy { it.period }
             val wins = mutableListOf<BulkWin>()
             var totalNtd = 0L
-            unique.forEach { e ->
-                val p = periodMap[e.periodCode] ?: return@forEach
-                val digits = e.numberWithDash.substringAfter('-').filter { it.isDigit() }
-                val ntd = matchInvoice(digits, p)
-                if (ntd > 0) {
-                    wins += BulkWin(e.numberWithDash, e.periodCode, ntd, e.isPaper)
-                    totalNtd += ntd
+            // Group user's invoices by their derived period so we can report
+            // per-period coverage (helpful when XML doesn't have a period yet).
+            val byPeriod = unique.groupBy { it.periodCode }
+            val summary = byPeriod.map { (code, list) ->
+                val xmlPeriod = periodMap[code]
+                var winsInPeriod = 0
+                if (xmlPeriod != null) {
+                    list.forEach { e ->
+                        val digits = e.numberWithDash.substringAfter('-').filter { it.isDigit() }
+                        val ntd = matchInvoice(digits, xmlPeriod)
+                        if (ntd > 0) {
+                            wins += BulkWin(e.numberWithDash, e.periodCode, ntd, e.isPaper)
+                            totalNtd += ntd
+                            winsInPeriod++
+                        }
+                    }
                 }
-            }
+                PeriodCheckSummary(
+                    periodCode = code,
+                    invoiceCount = list.size,
+                    xmlAvailable = xmlPeriod != null,
+                    winCount = winsInPeriod,
+                )
+            }.sortedByDescending { it.periodCode }
             _bulkLottery.value = BulkLotteryResult(
                 finished = true,
                 totalEligible = unique.size,
                 wins = wins.sortedByDescending { it.ntdWon },
                 totalNtdWon = totalNtd,
+                periodSummary = summary,
             )
         }
     }
