@@ -465,9 +465,11 @@ class ScannerViewModel @Inject constructor(
         viewModelScope.launch {
             scanRepo.applySessionAndTag(scanIds, sessionId, tagId, via)
         }
-        // Only prompt to open URLs when the user committed with a tag; skip / auto-skip
-        // implies the user just wanted it filed away.
-        val urlPrompt = if (tagId != null) firstUrlInBatch() else null
+        // Prompt to open a URL whenever the user actively committed the batch (tag
+        // OR 略過) — both of those are explicit decisions where they might still
+        // want to visit the link. Only auto-skip-on-leave skips the prompt
+        // because the user is navigating away.
+        val urlPrompt = if (via != "AUTO_SKIP_ON_LEAVE") firstUrlInBatch() else null
         pendingSeenRaws.clear()
         pendingBatchRaws.clear()
         _state.value = _state.value.copy(
