@@ -164,6 +164,15 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 
+    var anchorNoticeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(state.needsInvoiceAnchorAt) {
+        if (state.needsInvoiceAnchorAt != 0L) {
+            anchorNoticeVisible = true
+            delay(2000)
+            anchorNoticeVisible = false
+        }
+    }
+
     LaunchedEffect(state.lastFlashAt) {
         if (state.lastBoxes.isNotEmpty()) {
             delay(1500)
@@ -471,6 +480,22 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 ) {
                     Text(
                         "已掃過此 code",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // Right-QR-before-anchor notice — orange so it stands apart from
+            // the duplicate notice. Tells the user to scan the invoice-number
+            // side first.
+            if (anchorNoticeVisible) {
+                Surface(
+                    color = Color(0xFFE65100).copy(alpha = 0.95f),
+                    contentColor = Color.White,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 96.dp),
+                ) {
+                    Text(
+                        "請先掃發票號碼那一面（左 QR 或下方條碼）",
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }

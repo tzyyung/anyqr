@@ -151,6 +151,10 @@ data class ScannerUiState(
      *  (already in pending batch, or recently ingested across batches). UI shows a
      *  brief "已掃過" notice so the user knows it wasn't ignored silently. */
     val duplicateNoticeAt: Long = 0L,
+    /** nanoTime stamp emitted when a right-QR ingest is dropped because the batch
+     *  has no invoice-number anchor (left QR / barcode). UI shows a banner asking
+     *  the user to scan the invoice-number side first. */
+    val needsInvoiceAnchorAt: Long = 0L,
     /** Set when the just-tagged batch contained a URL — prompts the user to open it.
      *  Cleared when user picks 是 or 否. */
     val pendingUrlOpen: String? = null,
@@ -254,6 +258,13 @@ class ScannerViewModel @Inject constructor(
         return if (parsed != null) "$format · $parsed" else format
     }
 
+    /** True if the in-flight batch already contains a left QR or 1D barcode —
+     *  i.e. something that carries an invoice number. */
+    private fun batchHasInvoiceAnchor(): Boolean = pendingBatchRaws.any { raw ->
+        eInvoiceParser.parseLeft(raw) != null ||
+            eInvoiceParser.parseBarcodeInvoiceNumber(raw) != null
+    }
+
     private fun isRecentlyIngested(key: String): Boolean {
         val now = System.currentTimeMillis()
         val cutoff = now - crossBatchDedupeWindowMs
@@ -354,6 +365,16 @@ class ScannerViewModel @Inject constructor(
         // anything that doesn't pass that strict shape check.
         if (detected.input.format == ScanDecoder.FORMAT_CODE_39 &&
             eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null) return
+        // Right QR carries items but no invoice number. If the batch doesn't
+        // already have a number anchor (left QR or barcode), the right-only
+        // commit produces an orphan "電子發票明細 without number" row — useless
+        // for lottery + organization. Refuse and prompt the user to scan the
+        // number side first.
+        val isRightQr = raw.startsWith("**") && eInvoiceParser.parseRightItems(raw).isNotEmpty()
+        if (isRightQr && !batchHasInvoiceAnchor()) {
+            _state.value = _state.value.copy(needsInvoiceAnchorAt = System.nanoTime())
+            return
+        }
         val key = dedupeKey(raw)
         // Within-batch dedupe is silent — the camera is still pointed at the same
         // code we just ingested, so notifying every frame is just noise. Only
