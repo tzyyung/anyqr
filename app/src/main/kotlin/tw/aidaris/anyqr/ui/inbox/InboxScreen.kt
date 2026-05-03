@@ -592,6 +592,17 @@ private fun computeRowDisplay(row: InboxRow, parser: EInvoiceParser): RowDisplay
             subtitle = rightItems.joinToString("、") { it.name },
         )
     }
+    // 1D barcode (15-char e-invoice form) — only the invoice number, no
+    // amount / items / date. Stub display so the user can at least identify
+    // the receipt; scanning the left QR later upgrades this to the full row.
+    val barcodeInvoice = parser.parseBarcodeInvoiceNumber(scan.rawText)
+    if (barcodeInvoice != null) {
+        val periodCode = scan.rawText.take(5)
+        return RowDisplay(
+            headline = "電子發票 $barcodeInvoice",
+            subtitle = "${formatPeriod(periodCode)} · 僅條碼",
+        )
+    }
     val t = scan.rawText.trim()
     if (t.startsWith("http://", true) || t.startsWith("https://", true)) {
         return RowDisplay(headline = t)

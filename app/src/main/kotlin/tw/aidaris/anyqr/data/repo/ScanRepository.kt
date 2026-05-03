@@ -49,6 +49,10 @@ class ScanRepository @Inject constructor(
     suspend fun existsByInvoiceNumber(invoice10: String): Boolean =
         scanDao.existsByInvoiceNumber(invoice10)
 
+    /** True iff a *left QR* (full data) scan for this invoice exists. */
+    suspend fun existsLeftQrByInvoiceNumber(invoice10: String): Boolean =
+        scanDao.existsLeftQrByInvoiceNumber(invoice10)
+
     /**
      * Apply a sessionId to all [scanIds] and (optionally) tag them all with [tagId].
      * Used when the user finishes a batch by tapping a chip or 略過.

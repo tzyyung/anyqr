@@ -472,12 +472,15 @@ class InboxViewModel @Inject constructor(
         // duplicates of one physical receipt. Keep earliest, fold the rest in.
         val collapsed = mutableListOf<InboxRow>()
         val seen = mutableSetOf<UUID>()
-        val rowsByInvoice = rows.groupBy { row ->
+        // Extract invoice number from EITHER a left-QR primary or a barcode
+        // primary so a barcode-stub row collapses with a later left-QR row.
+        fun invoiceOf(row: InboxRow): String? =
             parser.parseLeft(row.scan.rawText)?.invoiceNumber
-        }
+                ?: parser.parseBarcodeInvoiceNumber(row.scan.rawText)
+        val rowsByInvoice = rows.groupBy { invoiceOf(it) }
         for (row in rows) {
             if (row.scan.id in seen) continue
-            val invoiceNum = parser.parseLeft(row.scan.rawText)?.invoiceNumber
+            val invoiceNum = invoiceOf(row)
             if (invoiceNum == null) {
                 collapsed += row
                 seen += row.scan.id
@@ -489,15 +492,22 @@ class InboxViewModel @Inject constructor(
                 seen += row.scan.id
                 continue
             }
-            val earliest = group.minBy { it.scan.createdAt }
-            val others = group.filter { it.scan.id != earliest.scan.id }
-            val mergedItems = (earliest.mergedRightItems +
+            // Pick the row with the richest data as primary: left QR > barcode-only.
+            // Within the same richness tier, take the earliest createdAt.
+            val primary = group
+                .sortedWith(
+                    compareByDescending<InboxRow> { parser.parseLeft(it.scan.rawText) != null }
+                        .thenBy { it.scan.createdAt },
+                )
+                .first()
+            val others = group.filter { it.scan.id != primary.scan.id }
+            val mergedItems = (primary.mergedRightItems +
                 others.flatMap { it.mergedRightItems }).distinctBy { it.name }
-            val mergedRights = earliest.mergedRightScans + others.flatMap { it.mergedRightScans }
-            val mergedOthers = earliest.mergedOtherScans +
+            val mergedRights = primary.mergedRightScans + others.flatMap { it.mergedRightScans }
+            val mergedOthers = primary.mergedOtherScans +
                 others.flatMap { listOf(it.scan) + it.mergedOtherScans }
-            val allIds = (earliest.allScanIds + others.flatMap { it.allScanIds }).distinct()
-            collapsed += earliest.copy(
+            val allIds = (primary.allScanIds + others.flatMap { it.allScanIds }).distinct()
+            collapsed += primary.copy(
                 mergedRightScans = mergedRights,
                 mergedRightItems = mergedItems,
                 mergedOtherScans = mergedOthers,

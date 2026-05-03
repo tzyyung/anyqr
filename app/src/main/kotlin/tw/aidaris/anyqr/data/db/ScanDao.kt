@@ -72,4 +72,15 @@ interface ScanDao {
            )"""
     )
     suspend fun existsByInvoiceNumber(invoice10: String): Boolean
+
+    /** True iff a *left QR* scan for this invoice already exists. Lets callers
+     *  distinguish "we have full data" from "we only have the barcode stub". */
+    @Query(
+        """SELECT EXISTS(
+              SELECT 1 FROM scans
+              WHERE rawText LIKE :invoice10 || '%'
+                AND length(rawText) >= 77
+           )"""
+    )
+    suspend fun existsLeftQrByInvoiceNumber(invoice10: String): Boolean
 }

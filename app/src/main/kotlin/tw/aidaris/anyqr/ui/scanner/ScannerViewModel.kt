@@ -394,8 +394,20 @@ class ScannerViewModel @Inject constructor(
             // scan of the same invoice number — covers the case where the
             // VM-local 30s recency map has been wiped (app cold start, switched
             // tabs, etc.) but the user has saved this invoice some time ago.
+            //
+            // Exception: if the new scan is a left QR (richer data) and DB only
+            // has a barcode-stub for this invoice, let it through. The cross-
+            // session inbox merge will fold them into one row with the left QR
+            // as primary — user gets the full info upgrade.
             val invoice10 = invoice10FromKey(key)
-            if (invoice10 != null && scanRepo.existsByInvoiceNumber(invoice10)) {
+            val isLeftQr = key.startsWith("left:")
+            val shouldDedupe = invoice10 != null && when {
+                !scanRepo.existsByInvoiceNumber(invoice10) -> false
+                // Allow left QR to upgrade existing barcode-only entries.
+                isLeftQr && !scanRepo.existsLeftQrByInvoiceNumber(invoice10) -> false
+                else -> true
+            }
+            if (shouldDedupe) {
                 pendingSeenRaws -= key
                 pendingBatchRaws.remove(raw)
                 _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
