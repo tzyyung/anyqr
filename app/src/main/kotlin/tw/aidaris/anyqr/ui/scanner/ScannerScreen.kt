@@ -129,7 +129,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
     }
 
     LaunchedEffect(state.lastFlashAt) {
-        if (state.lastBoxValid) {
+        if (state.lastBoxes.isNotEmpty()) {
             delay(1500)
             viewModel.clearBox()
         }
@@ -181,26 +181,29 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
-            // Bounding box on the just-scanned QR
-            if (state.lastBoxValid) {
+            // Bounding boxes on every recently-scanned code (so left + right QR
+            // detected in the same frame each get their own box).
+            if (state.lastBoxes.isNotEmpty()) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val pad = 16f
-                    val left = state.lastBoxLeft - pad
-                    val top = state.lastBoxTop - pad
-                    val w = (state.lastBoxRight - state.lastBoxLeft) + 2f * pad
-                    val h = (state.lastBoxBottom - state.lastBoxTop) + 2f * pad
-                    if (w > 0f && h > 0f) {
-                        drawRect(
-                            color = Color(0xFF00E676).copy(alpha = 0.18f),
-                            topLeft = Offset(left, top),
-                            size = Size(w, h),
-                        )
-                        drawRect(
-                            color = Color(0xFF00E676),
-                            topLeft = Offset(left, top),
-                            size = Size(w, h),
-                            style = Stroke(width = 6f),
-                        )
+                    state.lastBoxes.forEach { box ->
+                        val left = box.left - pad
+                        val top = box.top - pad
+                        val w = (box.right - box.left) + 2f * pad
+                        val h = (box.bottom - box.top) + 2f * pad
+                        if (w > 0f && h > 0f) {
+                            drawRect(
+                                color = Color(0xFF00E676).copy(alpha = 0.18f),
+                                topLeft = Offset(left, top),
+                                size = Size(w, h),
+                            )
+                            drawRect(
+                                color = Color(0xFF00E676),
+                                topLeft = Offset(left, top),
+                                size = Size(w, h),
+                                style = Stroke(width = 6f),
+                            )
+                        }
                     }
                 }
             }

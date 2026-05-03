@@ -29,6 +29,8 @@ import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 
+data class ScanBox(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
 data class ScannerUiState(
     val tags: List<TagEntity> = emptyList(),
     /** Scans waiting to be batched + tagged via a chip tap. Empty = no batch in progress. */
@@ -43,11 +45,9 @@ data class ScannerUiState(
     val todayCount: Int = 0,
     val lastRawText: String? = null,
     val lastFlashAt: Long = 0L,
-    val lastBoxLeft: Float = 0f,
-    val lastBoxTop: Float = 0f,
-    val lastBoxRight: Float = 0f,
-    val lastBoxBottom: Float = 0f,
-    val lastBoxValid: Boolean = false,
+    /** Recent successful-scan boxes in PreviewView pixel coords. Cleared after ~1.5s
+     *  by [ScannerScreen]'s LaunchedEffect on lastFlashAt. */
+    val lastBoxes: List<ScanBox> = emptyList(),
     val message: String? = null,
     val ocrMode: Boolean = false,
     /** First invoice number captured in this OCR batch — for status display. */
@@ -197,17 +197,16 @@ class ScannerViewModel @Inject constructor(
             scanRepo.insert(scan)
             val flashAt = System.nanoTime()
             val viewBox = detected.viewBox
+            val newBoxes = if (viewBox != null) {
+                _state.value.lastBoxes + ScanBox(viewBox.left, viewBox.top, viewBox.right, viewBox.bottom)
+            } else _state.value.lastBoxes
             _state.value = _state.value.copy(
                 pendingScanIds = _state.value.pendingScanIds + scan.id,
                 pendingCount = _state.value.pendingCount + 1,
                 accumulating = false,            // any new scan re-blocks until user responds
                 lastRawText = raw,
                 lastFlashAt = flashAt,
-                lastBoxLeft = viewBox?.left ?: 0f,
-                lastBoxTop = viewBox?.top ?: 0f,
-                lastBoxRight = viewBox?.right ?: 0f,
-                lastBoxBottom = viewBox?.bottom ?: 0f,
-                lastBoxValid = viewBox != null,
+                lastBoxes = newBoxes,
                 todayCount = _state.value.todayCount + 1,
             )
             recomputeCompleteness()
@@ -306,6 +305,7 @@ class ScannerViewModel @Inject constructor(
             ocrBatchNumber = null,
             ocrBatchPeriodCode = null,
             completeness = BatchCompleteness(CompletenessStatus.EMPTY, ""),
+            lastBoxes = emptyList(),
         )
         // AUTO_SKIP_ON_LEAVE doesn't deserve a cooldown — user is leaving anyway.
         if (via != "AUTO_SKIP_ON_LEAVE") startCooldownIfNeeded()
@@ -328,7 +328,7 @@ class ScannerViewModel @Inject constructor(
     }
 
     fun clearBox() {
-        _state.value = _state.value.copy(lastBoxValid = false)
+        _state.value = _state.value.copy(lastBoxes = emptyList())
     }
 
     fun toggleOcrMode() {
