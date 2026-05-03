@@ -162,6 +162,16 @@ data class ScannerUiState(
      *  this as a one-shot trigger to ask ScannerController for one OCR frame and
      *  hand the text back via [submitSellerOcrText]. */
     val pendingSellerLookup: PendingSellerLookup? = null,
+    /** Per-component flags for the in-flight e-invoice batch. Drives the small
+     *  status panel showing which of the 3 codes (左 QR / 右 QR / 條碼) have
+     *  landed. All three null when batch isn't an e-invoice. */
+    val eInvoice: EInvoiceComponents? = null,
+)
+
+data class EInvoiceComponents(
+    val hasLeftQr: Boolean,
+    val hasRightQr: Boolean,
+    val hasBarcode: Boolean,
 )
 
 data class PendingSellerLookup(val taxId: String, val triggeredAt: Long)
@@ -324,7 +334,20 @@ class ScannerViewModel @Inject constructor(
         val scans = ids.mapNotNull { scanRepo.byId(it) }
         val c = BatchCompletenessAnalyzer.analyze(scans)
         val wasComplete = _state.value.completeness.status == CompletenessStatus.COMPLETE
-        _state.value = _state.value.copy(completeness = c)
+        // Per-component status for the e-invoice indicator panel. Show panel
+        // only if the batch contains at least one e-invoice piece.
+        val hasLeft = scans.any { eInvoiceParser.parseLeft(it.rawText) != null }
+        val hasRight = scans.any {
+            it.rawText.startsWith("**") &&
+                eInvoiceParser.parseRightItems(it.rawText).isNotEmpty()
+        }
+        val hasBarcode = scans.any {
+            eInvoiceParser.parseBarcodeInvoiceNumber(it.rawText) != null
+        }
+        val components = if (hasLeft || hasRight || hasBarcode)
+            EInvoiceComponents(hasLeft, hasRight, hasBarcode)
+        else null
+        _state.value = _state.value.copy(completeness = c, eInvoice = components)
         if (!wasComplete && c.status == CompletenessStatus.COMPLETE && scans.isNotEmpty()) {
             _state.value = _state.value.copy(completionPing = System.nanoTime())
         }
@@ -646,6 +669,7 @@ class ScannerViewModel @Inject constructor(
             ocrBatchNumber = null,
             ocrBatchPeriodCode = null,
             completeness = BatchCompleteness(CompletenessStatus.EMPTY, ""),
+            eInvoice = null,
             lastBoxes = emptyList(),
             pendingUrlOpen = urlPrompt,
         )
@@ -695,6 +719,7 @@ class ScannerViewModel @Inject constructor(
             ocrBatchNumber = null,
             ocrBatchPeriodCode = null,
             completeness = BatchCompleteness(CompletenessStatus.EMPTY, ""),
+            eInvoice = null,
             lastBoxes = emptyList(),
             todayCount = (_state.value.todayCount - scanIds.size).coerceAtLeast(0),
         )

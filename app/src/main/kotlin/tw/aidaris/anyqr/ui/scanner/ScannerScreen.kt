@@ -334,6 +334,37 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
+            // E-invoice component status panel — top-center, shown only when
+            // the in-flight batch has at least one e-invoice piece. Three small
+            // chips (左 QR / 右 QR / 條碼) tick green when scanned, gray when
+            // missing, so the user can see at a glance what they still need to
+            // capture for a full receipt.
+            state.eInvoice?.let { ei ->
+                Surface(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    contentColor = Color.White,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 56.dp),
+                ) {
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "🧾 新式發票",
+                            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        )
+                        ComponentChip("左QR", ei.hasLeftQr)
+                        ComponentChip("右QR", ei.hasRightQr)
+                        ComponentChip("條碼", ei.hasBarcode)
+                    }
+                }
+            }
+
             // Zoom selector — vertical chip column on the right edge so it's
             // always reachable, doesn't conflict with the chip bar at bottom,
             // and stays clear of gesture-nav / system tabs.
@@ -561,6 +592,24 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             dismissButton = {
                 TextButton(onClick = viewModel::dismissPendingUrlOpen) { Text("否") }
             },
+        )
+    }
+}
+
+@Composable
+private fun ComponentChip(label: String, scanned: Boolean) {
+    val bg = if (scanned) Color(0xFF2E7D32) else Color.White.copy(alpha = 0.18f)
+    val fg = if (scanned) Color.White else Color.White.copy(alpha = 0.65f)
+    val mark = if (scanned) "✓ " else "☐ "
+    Surface(
+        color = bg,
+        contentColor = fg,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    ) {
+        Text(
+            "$mark$label",
+            style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
 }
