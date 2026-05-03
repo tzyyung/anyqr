@@ -63,6 +63,10 @@ data class ScannerUiState(
     val cooldownRemainingMs: Long = 0L,
     /** Total cooldown duration that started this run (for UI progress). */
     val cooldownTotalMs: Long = 0L,
+    /** nanoTime stamp emitted whenever a scan is dropped because it's a duplicate
+     *  (already in pending batch, or recently ingested across batches). UI shows a
+     *  brief "已掃過" notice so the user knows it wasn't ignored silently. */
+    val duplicateNoticeAt: Long = 0L,
 )
 
 @HiltViewModel
@@ -187,8 +191,14 @@ class ScannerViewModel @Inject constructor(
         if (detected.input.format == ScanDecoder.FORMAT_CODE_39 &&
             eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null) return
         val key = dedupeKey(raw)
-        if (key in pendingSeenRaws) return  // dedupe within batch
-        if (isRecentlyIngested(key)) return  // dedupe across recent batches
+        if (key in pendingSeenRaws) {
+            _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
+            return  // dedupe within batch
+        }
+        if (isRecentlyIngested(key)) {
+            _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
+            return  // dedupe across recent batches
+        }
 
         pendingSeenRaws += key
         markIngested(key)

@@ -128,6 +128,15 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 
+    var duplicateNoticeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(state.duplicateNoticeAt) {
+        if (state.duplicateNoticeAt != 0L) {
+            duplicateNoticeVisible = true
+            delay(1500)
+            duplicateNoticeVisible = false
+        }
+    }
+
     LaunchedEffect(state.lastFlashAt) {
         if (state.lastBoxes.isNotEmpty()) {
             delay(1500)
@@ -383,6 +392,21 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                     modifier = Modifier.align(Alignment.BottomCenter),
                     suggestedTagName = state.completeness.suggestedTagName,
                 )
+            }
+
+            // Transient "already scanned" notice — fires when ingest dropped a
+            // scan because it's a duplicate (within batch or recently across).
+            if (duplicateNoticeVisible) {
+                Surface(
+                    color = Color(0xFF6F42C1).copy(alpha = 0.92f),
+                    contentColor = Color.White,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 96.dp),
+                ) {
+                    Text(
+                        "已掃過此 code",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
             }
 
             // Cooldown overlay: shown for the configured pause after a batch
