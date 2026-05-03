@@ -279,11 +279,10 @@ class ScannerViewModel @Inject constructor(
         return if (parsed != null) "$format · $parsed" else format
     }
 
-    /** True if the in-flight batch already contains a left QR or 1D barcode —
-     *  i.e. something that carries an invoice number. */
+    /** True if the in-flight batch already contains a left QR — only the left
+     *  QR carries the invoice number now (we don't ingest CODE_39 barcodes). */
     private fun batchHasInvoiceAnchor(): Boolean = pendingBatchRaws.any { raw ->
-        eInvoiceParser.parseLeft(raw) != null ||
-            eInvoiceParser.parseBarcodeInvoiceNumber(raw) != null
+        eInvoiceParser.parseLeft(raw) != null
     }
 
     /** True for ML Kit 1D barcode formats (CODE_*, EAN_*, ITF, UPC_*, CODABAR). */
@@ -352,14 +351,11 @@ class ScannerViewModel @Inject constructor(
                 eInvoiceParser.parseRightItems(it.rawText).isNotEmpty()
         }
         val hasRight = hasRightWithItems || sawEmptyRightInBatch
-        val hasBarcode = scans.any {
-            eInvoiceParser.parseBarcodeInvoiceNumber(it.rawText) != null
-        }
-        val components = if (hasLeft || hasRight || hasBarcode)
+        val components = if (hasLeft || hasRight)
             EInvoiceComponents(
                 hasLeftQr = hasLeft,
                 hasRightQr = hasRight,
-                hasBarcode = hasBarcode,
+                hasBarcode = false,  // we no longer scan barcodes
                 rightQrIsEmpty = !hasRightWithItems && sawEmptyRightInBatch,
             )
         else null
@@ -463,12 +459,12 @@ class ScannerViewModel @Inject constructor(
             }
             return
         }
-        // CODE_39 has no built-in checksum and ML Kit happily emits partial reads
-        // when the slim 1D barcode drifts off-frame mid-decode. For this app the
-        // only meaningful CODE_39 is the Taiwan e-invoice 15-char form, so reject
-        // anything that doesn't pass that strict shape check.
-        if (detected.input.format == ScanDecoder.FORMAT_CODE_39 &&
-            eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null) return
+        // CODE_39: drop entirely. The 15-char Taiwan e-invoice form is the only
+        // meaningful CODE_39 in practice but it carries no info beyond the
+        // invoice number we already get from the left QR — and CODE_39 is a
+        // pain to decode on real receipts (slim bars, low pixel density).
+        // Skip silently rather than nag the user about scanning it.
+        if (detected.input.format == ScanDecoder.FORMAT_CODE_39) return
         // Format-specific length / shape sanity for other 1D barcodes — drop
         // obvious partial reads (e.g. 9-digit half of an EAN-13).
         if (isOneDBarcode(detected.input.format) &&
@@ -612,9 +608,8 @@ class ScannerViewModel @Inject constructor(
                         }
                     }
                     sortedBarcodes.forEach { input ->
-                        if (input.format == ScanDecoder.FORMAT_CODE_39 &&
-                            eInvoiceParser.parseBarcodeInvoiceNumber(input.rawText) == null
-                        ) return@forEach
+                        // Same as live scan: drop CODE_39 entirely.
+                        if (input.format == ScanDecoder.FORMAT_CODE_39) return@forEach
                         // Apply the same right-without-anchor rule as live scan
                         // so picking only a right-QR image doesn't create an
                         // orphan right-only batch.

@@ -363,7 +363,6 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                             if (ei.rightQrIsEmpty) "右QR(空)" else "右QR",
                             ei.hasRightQr,
                         )
-                        ComponentChip("條碼", ei.hasBarcode)
                     }
                 }
             }
