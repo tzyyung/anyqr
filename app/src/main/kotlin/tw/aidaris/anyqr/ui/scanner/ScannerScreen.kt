@@ -12,11 +12,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
@@ -141,15 +144,11 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
     }
 
     var torchOn by remember { mutableStateOf(false) }
-    var zoomDisplay by remember { mutableStateOf(1f) }
-    var zoomBumps by remember { mutableStateOf(0) }
-    var zoomVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(zoomBumps) {
-        if (zoomBumps > 0) {
-            zoomVisible = true
-            delay(1200)
-            zoomVisible = false
-        }
+    var currentZoom by remember { mutableStateOf(1f) }
+    // OCR mode forces 2x via the controller; reflect that in the chip selection
+    // so the user sees a consistent state.
+    LaunchedEffect(state.ocrMode) {
+        currentZoom = if (state.ocrMode) 2f else 1f
     }
 
     val chipsVisible = state.pendingCount > 0 && !state.accumulating
@@ -159,19 +158,6 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             AndroidView(
                 factory = { c -> PreviewView(c).also { controller.bind(c, owner, it) } },
                 modifier = Modifier.fillMaxSize(),
-            )
-
-            // Pinch-to-zoom overlay (lives below the tap detector so single-finger
-            // taps still register first; Compose dispatches both pointerInput blocks).
-            Box(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectTransformGestures { _, _, zoom, _ ->
-                        if (zoom != 1f) {
-                            zoomDisplay = controller.zoomBy(zoom)
-                            zoomBumps += 1
-                        }
-                    }
-                },
             )
 
             // Tap overlay for focus + visual indicator
@@ -262,17 +248,31 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
-            // Transient zoom level indicator
-            if (zoomVisible) {
+            // Zoom selector — discrete chips. Hidden while chip bar is up to
+            // declutter the tag picker.
+            if (!chipsVisible) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.55f),
-                    contentColor = Color.White,
-                    modifier = Modifier.align(Alignment.Center),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 16.dp, bottom = 24.dp),
                 ) {
-                    Text(
-                        "%.1fx".format(zoomDisplay),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(0.6f, 1.0f, 1.5f, 2.0f).forEach { ratio ->
+                            ZoomChip(
+                                label = if (ratio == 1.0f) "1x" else "${ratio}x",
+                                selected = kotlin.math.abs(currentZoom - ratio) < 0.05f,
+                                onClick = {
+                                    currentZoom = controller.setZoom(ratio)
+                                },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -413,6 +413,26 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             }
         } else {
             Text("需要相機權限", modifier = Modifier.align(Alignment.Center))
+        }
+    }
+}
+
+@Composable
+private fun ZoomChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val bg = if (selected) Color(0xFFFFC107) else Color.Transparent
+    val fg = if (selected) Color.Black else Color.White
+    Surface(
+        color = bg,
+        contentColor = fg,
+        shape = CircleShape,
+        modifier = Modifier.size(40.dp).clickable(onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Text(
+                label,
+                style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+            )
         }
     }
 }

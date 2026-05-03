@@ -76,15 +76,11 @@ class ScannerController(
         }
     }
 
-    fun setZoom(ratio: Float) {
-        runCatching { camera?.cameraControl?.setZoomRatio(ratio) }
-    }
-
-    /** Multiply current zoom by [factor], clamp to camera-reported bounds. Returns the new ratio. */
-    fun zoomBy(factor: Float): Float {
-        val cam = camera ?: return 1f
-        val zs = cam.cameraInfo.zoomState.value ?: return 1f
-        val target = (zs.zoomRatio * factor).coerceIn(zs.minZoomRatio, zs.maxZoomRatio)
+    /** Set zoom, clamped to camera-reported bounds. Returns the actual applied ratio. */
+    fun setZoom(ratio: Float): Float {
+        val cam = camera ?: return ratio
+        val zs = cam.cameraInfo.zoomState.value
+        val target = if (zs != null) ratio.coerceIn(zs.minZoomRatio, zs.maxZoomRatio) else ratio
         runCatching { cam.cameraControl.setZoomRatio(target) }
         return target
     }
