@@ -66,9 +66,12 @@ object BatchCompletenessAnalyzer {
         if (leftScan != null) {
             val left = parser.parseLeft(leftScan.rawText)!!
             val declared = parseDeclaredItemCount(leftScan.rawText)
-            val actualItems = (left.items + rightScans.flatMap { parser.parseRightItems(it.rawText) })
-                .distinctBy { it.name }
-            val actual = actualItems.size
+            // Spec: 品項數 = total line count (left's tail + right's items combined),
+            // NOT count of unique names. Two purchases of the same item are two
+            // separate lines, so don't distinctBy here — that under-counts and
+            // shows "PARTIAL 4/5" even when both QRs are fully scanned.
+            val actual = left.items.size +
+                rightScans.sumOf { parser.parseRightItems(it.rawText).size }
             return when {
                 declared == null -> BatchCompleteness(
                     CompletenessStatus.COMPLETE,
