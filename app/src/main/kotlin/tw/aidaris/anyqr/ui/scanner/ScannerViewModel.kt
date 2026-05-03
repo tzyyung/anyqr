@@ -35,37 +35,71 @@ data class ScanBox(
     val label: String,
 )
 
-/** Words that often appear on receipts but never as a store name on their own. */
+/** Words/substrings that often appear on receipts but never as a store name. */
 private val storeNameBlacklist = setOf(
     "電子發票", "電子發票證明聯", "證明聯", "統一發票", "發票",
-    "收據", "明細", "副本", "備份聯", "存根聯",
+    "收據", "明細", "副本", "備份聯", "存根聯", "更正",
     "感謝光臨", "歡迎光臨", "謝謝光臨", "歡迎再度光臨",
-    "統編", "賣方", "買方", "店家", "公司",
+    "統編", "賣方", "買方", "店家",
 )
 
-/** Best-guess store-name candidate from raw OCR text. Heuristic: the first line
- *  near the top of the receipt that has Chinese chars, no digits, isn't in the
- *  generic-receipt blacklist, and is a reasonable length. Returns null if no
- *  plausible candidate found — caller treats null as "leave seller unnamed". */
+/** Substrings that strongly suggest the line is a *labelled value* (店名：XXX). */
+private val storeNameLabels = listOf("店名", "商店名稱", "公司名稱", "商家名稱", "商家")
+
+private val labelledStoreNameRegex = Regex(
+    """(?:${storeNameLabels.joinToString("|")})\s*[:：]\s*(.+)"""
+)
+
+/** Best-guess store-name candidate from raw OCR text.
+ *
+ *  Strategy (per real-world receipts the user has shown):
+ *    1. Top-of-receipt is the canonical brand line — try the first 5 non-blank
+ *       lines first, returning the first one that is plausibly a store name
+ *       (not in the receipt-vocabulary blacklist, not mostly digits, not
+ *       address-shaped). Allows digits/dashes so "7-ELEVEN" / "85°C" etc work.
+ *    2. Fallback — a labelled "店名：XXX" / "公司名稱：XXX" line anywhere.
+ *
+ *  Returns null if nothing plausible — caller leaves seller unnamed.
+ */
 internal fun extractStoreName(rawText: String): String? {
     if (rawText.isBlank()) return null
-    val hanRange = Regex("[一-鿿]")
     val lines = rawText.lineSequence()
         .map { it.trim() }
         .filter { it.isNotBlank() }
-        .take(15)  // company name is always near the top
         .toList()
-    for (line in lines) {
+
+    // 1. Top of receipt.
+    for ((idx, line) in lines.withIndex()) {
+        if (idx >= 5) break
         val cleaned = line.replace(Regex("""\s+"""), "")
-        if (cleaned.length !in 2..20) continue
-        if (cleaned.any { it.isDigit() }) continue
-        if (cleaned.any { it == '@' || it == '/' || it == '-' || it == ':' }) continue
+        if (cleaned.length !in 2..30) continue
         if (cleaned in storeNameBlacklist) continue
         if (storeNameBlacklist.any { cleaned.contains(it) }) continue
-        if (!hanRange.containsMatchIn(cleaned)) continue  // need at least one Chinese char
+        if (looksLikeNumberOrAddress(cleaned)) continue
+        val letterCount = cleaned.count { it.isLetter() || it in '一'..'鿿' }
+        if (letterCount < 2) continue
         return cleaned
     }
+
+    // 2. Labelled fallback.
+    for (line in lines) {
+        val v = labelledStoreNameRegex.find(line)?.groupValues?.get(1)?.trim()
+            ?.trimEnd('。', '，', '．') ?: continue
+        if (v.length in 2..30 && !looksLikeNumberOrAddress(v) && v !in storeNameBlacklist) {
+            return v
+        }
+    }
     return null
+}
+
+private fun looksLikeNumberOrAddress(s: String): Boolean {
+    if (s.isEmpty()) return false
+    val digitRatio = s.count { it.isDigit() }.toFloat() / s.length
+    if (digitRatio > 0.5) return true
+    // 路/街/巷/弄/號/樓 with digits → address.
+    val addressTokens = setOf('路', '街', '巷', '弄', '號', '樓')
+    if (addressTokens.any { s.contains(it) } && s.any { it.isDigit() }) return true
+    return false
 }
 
 data class ScannerUiState(
