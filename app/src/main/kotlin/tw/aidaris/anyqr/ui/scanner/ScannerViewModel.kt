@@ -29,7 +29,10 @@ import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 
-data class ScanBox(val left: Float, val top: Float, val right: Float, val bottom: Float)
+data class ScanBox(
+    val left: Float, val top: Float, val right: Float, val bottom: Float,
+    val label: String,
+)
 
 data class ScannerUiState(
     val tags: List<TagEntity> = emptyList(),
@@ -108,6 +111,46 @@ class ScannerViewModel @Inject constructor(
         // Right QR doesn't carry an invoice number, but its content varies very
         // little once stable (just the trailing items). Keep raw as the key.
         return "raw:$raw"
+    }
+
+    /** Human-readable label for the badge above each bounding box during scan. */
+    private fun typeLabel(input: BarcodeInput): String {
+        val raw = input.rawText
+        if (eInvoiceParser.parseLeft(raw) != null) return "電子發票 左 QR"
+        if (raw.startsWith("**") && !eInvoiceParser.isEmptyRightQr(raw)) return "電子發票 右 QR"
+        if (eInvoiceParser.parseBarcodeInvoiceNumber(raw) != null) return "電子發票 條碼"
+
+        val format = when (input.format) {
+            ScanDecoder.FORMAT_QR_CODE -> "QR"
+            ScanDecoder.FORMAT_AZTEC -> "Aztec"
+            ScanDecoder.FORMAT_CODE_128 -> "CODE128"
+            ScanDecoder.FORMAT_CODE_39 -> "CODE39"
+            ScanDecoder.FORMAT_CODE_93 -> "CODE93"
+            ScanDecoder.FORMAT_CODABAR -> "Codabar"
+            ScanDecoder.FORMAT_DATA_MATRIX -> "Data Matrix"
+            ScanDecoder.FORMAT_EAN_13 -> "EAN-13"
+            ScanDecoder.FORMAT_EAN_8 -> "EAN-8"
+            ScanDecoder.FORMAT_ITF -> "ITF"
+            ScanDecoder.FORMAT_PDF417 -> "PDF417"
+            ScanDecoder.FORMAT_UPC_A -> "UPC-A"
+            ScanDecoder.FORMAT_UPC_E -> "UPC-E"
+            else -> "條碼"
+        }
+        val parsed = when (input.structured) {
+            is BarcodeInput.Structured.Url -> "連結"
+            is BarcodeInput.Structured.Email -> "電子郵件"
+            is BarcodeInput.Structured.Phone -> "電話"
+            is BarcodeInput.Structured.Wifi -> "WiFi"
+            is BarcodeInput.Structured.Geo -> "地點"
+            is BarcodeInput.Structured.VCard -> "名片"
+            null -> {
+                // Fall back: detect URL-shaped text not caught by ML Kit's structured types
+                val t = raw.trim()
+                if (t.startsWith("http://", true) || t.startsWith("https://", true)) "連結"
+                else null
+            }
+        }
+        return if (parsed != null) "$format · $parsed" else format
     }
 
     private fun isRecentlyIngested(key: String): Boolean {
@@ -215,7 +258,10 @@ class ScannerViewModel @Inject constructor(
             val flashAt = System.nanoTime()
             val viewBox = detected.viewBox
             val newBoxes = if (viewBox != null) {
-                _state.value.lastBoxes + ScanBox(viewBox.left, viewBox.top, viewBox.right, viewBox.bottom)
+                _state.value.lastBoxes + ScanBox(
+                    viewBox.left, viewBox.top, viewBox.right, viewBox.bottom,
+                    label = typeLabel(detected.input),
+                )
             } else _state.value.lastBoxes
             _state.value = _state.value.copy(
                 pendingScanIds = _state.value.pendingScanIds + scan.id,

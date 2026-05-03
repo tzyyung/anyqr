@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -226,6 +227,29 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                                 style = Stroke(width = 6f),
                             )
                         }
+                    }
+                }
+                // Type label badge above each box ("電子發票 左 QR", "QR · 連結", ...).
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                state.lastBoxes.forEach { box ->
+                    Surface(
+                        color = Color(0xFF00E676),
+                        contentColor = Color.Black,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+                        modifier = Modifier.offset {
+                            with(density) {
+                                androidx.compose.ui.unit.IntOffset(
+                                    x = box.left.toInt().coerceAtLeast(8.dp.roundToPx()),
+                                    y = (box.top - 36.dp.toPx()).toInt().coerceAtLeast(8.dp.roundToPx()),
+                                )
+                            }
+                        },
+                    ) {
+                        Text(
+                            box.label,
+                            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
                 }
             }
