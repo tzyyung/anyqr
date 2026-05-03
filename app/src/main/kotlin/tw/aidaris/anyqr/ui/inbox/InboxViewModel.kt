@@ -40,6 +40,9 @@ data class InboxRow(
     val mergedRightItems: List<EInvoiceItem> = emptyList(),
     /** Other scans (e.g. 1D barcodes) sharing the same sessionId as [scan]. */
     val mergedOtherScans: List<ScanEntity> = emptyList(),
+    /** Every scan tied to this logical receipt — primary + merged + duplicate
+     *  left-QRs that were collapsed in the inbox. Used by delete so 整張 vanishes. */
+    val allScanIds: List<UUID> = listOf(scan.id),
 )
 data class DateSection(val label: String, val rows: List<InboxRow>)
 data class InboxUiState(
@@ -105,15 +108,34 @@ class InboxViewModel @Inject constructor(
 
     fun clearSelection() { selected.value = emptySet() }
 
+    fun selectAll() {
+        selected.value = state.value.sections
+            .flatMap { it.rows }
+            .map { it.scan.id }
+            .toSet()
+    }
+
+    /** Map a row's primary scan id → every DB row tied to it (primary + merged
+     *  + collapsed-duplicate left). Falls back to just [primary] for a plain row. */
+    private fun expandedIds(primary: UUID): List<UUID> =
+        state.value.sections.asSequence()
+            .flatMap { it.rows.asSequence() }
+            .firstOrNull { it.scan.id == primary }
+            ?.allScanIds
+            ?: listOf(primary)
+
     fun deleteSelected() = viewModelScope.launch {
-        selected.value.forEach { scanRepo.delete(it) }
+        val all = selected.value.flatMap { expandedIds(it) }.toSet()
+        all.forEach { scanRepo.delete(it) }
         selected.value = emptySet()
     }
 
     fun updateNote(id: UUID, note: String?) =
         viewModelScope.launch { scanRepo.updateNote(id, note) }
 
-    fun delete(id: UUID) = viewModelScope.launch { scanRepo.delete(id) }
+    fun delete(id: UUID) = viewModelScope.launch {
+        expandedIds(id).forEach { scanRepo.delete(it) }
+    }
 
     fun setPinned(id: UUID, pinned: Boolean) =
         viewModelScope.launch { scanRepo.setPinned(id, pinned) }
@@ -295,6 +317,7 @@ class InboxViewModel @Inject constructor(
                     mergedRightScans = rights,
                     mergedRightItems = mergedItems,
                     mergedOtherScans = others,
+                    allScanIds = group.map { it.id },
                 )
             }
 
@@ -306,14 +329,19 @@ class InboxViewModel @Inject constructor(
             .mapNotNull { s ->
                 parser.parseLeft(s.rawText)?.let { inv -> s to inv }
             }
+        // Track collapsed duplicate-left scans per primary so 整張 delete can take
+        // them out too (otherwise they'd remain orphaned in the DB after delete).
+        val duplicateLeftByPrimary = mutableMapOf<UUID, List<UUID>>()
         leftWithInvoice
             .groupBy { it.second.invoiceNumber }
             .forEach { (_, group) ->
                 if (group.size > 1) {
                     val earliest = group.minBy { it.first.createdAt }
-                    group.forEach { (s, _) ->
-                        if (s.id != earliest.first.id) consumed += s.id
-                    }
+                    val dupIds = group
+                        .filter { it.first.id != earliest.first.id }
+                        .map { it.first.id }
+                    dupIds.forEach { consumed += it }
+                    duplicateLeftByPrimary[earliest.first.id] = dupIds
                 }
             }
 
@@ -360,11 +388,15 @@ class InboxViewModel @Inject constructor(
                 val mergedItemsDistinct = mates
                     .flatMap { parser.parseRightItems(it.rawText) }
                     .distinctBy { it.name }
+                val all = listOf(scan.id) +
+                    mates.map { it.id } +
+                    duplicateLeftByPrimary[scan.id].orEmpty()
                 rows += InboxRow(
                     scan = scan,
                     tags = tagsByScan[scan.id].orEmpty(),
                     mergedRightScans = mates,
                     mergedRightItems = mergedItemsDistinct,
+                    allScanIds = all,
                 )
             } else {
                 rows += InboxRow(scan = scan, tags = tagsByScan[scan.id].orEmpty())

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Settings
@@ -100,14 +101,18 @@ fun InboxScreen(
     Scaffold(
         topBar = {
             if (inSelection) {
+                val totalRows = state.sections.sumOf { it.rows.size }
                 TopAppBar(
-                    title = { Text("已選 ${state.selectedIds.size}") },
+                    title = { Text("已選 ${state.selectedIds.size} / $totalRows") },
                     navigationIcon = {
                         IconButton(onClick = viewModel::clearSelection) {
                             Icon(Icons.Filled.Close, contentDescription = "取消選取")
                         }
                     },
                     actions = {
+                        IconButton(onClick = viewModel::selectAll) {
+                            Icon(Icons.Filled.DoneAll, contentDescription = "全選")
+                        }
                         IconButton(onClick = { showDeleteConfirm = true }) {
                             Icon(Icons.Filled.Delete, contentDescription = "刪除選取")
                         }
