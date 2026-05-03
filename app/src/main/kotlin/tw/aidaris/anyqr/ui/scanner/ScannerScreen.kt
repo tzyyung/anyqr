@@ -1,7 +1,9 @@
 package tw.aidaris.anyqr.ui.scanner
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -25,10 +27,12 @@ import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -441,6 +445,29 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         } else {
             Text("需要相機權限", modifier = Modifier.align(Alignment.Center))
         }
+    }
+
+    // URL-open prompt — appears when the just-tagged batch contained a link.
+    state.pendingUrlOpen?.let { url ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissPendingUrlOpen,
+            title = { Text("開啟連結？") },
+            text = { Text(url) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.consumePendingUrlOpen()
+                    runCatching {
+                        ctx.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }) { Text("是") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissPendingUrlOpen) { Text("否") }
+            },
+        )
     }
 }
 

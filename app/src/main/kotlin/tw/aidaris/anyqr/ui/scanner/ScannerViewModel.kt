@@ -67,6 +67,9 @@ data class ScannerUiState(
      *  (already in pending batch, or recently ingested across batches). UI shows a
      *  brief "已掃過" notice so the user knows it wasn't ignored silently. */
     val duplicateNoticeAt: Long = 0L,
+    /** Set when the just-tagged batch contained a URL — prompts the user to open it.
+     *  Cleared when user picks 是 or 否. */
+    val pendingUrlOpen: String? = null,
 )
 
 @HiltViewModel
@@ -89,6 +92,9 @@ class ScannerViewModel @Inject constructor(
      *  identity-based key so misreads of the slim 1D barcode (which sometimes
      *  decodes to a slightly different string each frame) don't pile up. */
     private val pendingSeenRaws = mutableSetOf<String>()
+    /** Raw texts of every scan in the current pending batch — used to surface a
+     *  URL-open prompt after tag is pressed. */
+    private val pendingBatchRaws = mutableListOf<String>()
 
     /** dedupeKey -> last ingest time (ms). Survives across batches so the camera
      *  doesn't keep re-saving whatever's still in front of it after cooldown.
@@ -201,6 +207,7 @@ class ScannerViewModel @Inject constructor(
         }
 
         pendingSeenRaws += key
+        pendingBatchRaws += raw
         markIngested(key)
         viewModelScope.launch {
             val scan = makeScanEntity(detected.input, imageUri = null)
@@ -241,6 +248,7 @@ class ScannerViewModel @Inject constructor(
                         val scan = makeScanEntity(input, imageUri = storedUri)
                         scanRepo.insert(scan)
                         pendingSeenRaws += key
+                        pendingBatchRaws += input.rawText
                         markIngested(key)
                         _state.value = _state.value.copy(
                             pendingScanIds = _state.value.pendingScanIds + scan.id,
@@ -307,7 +315,11 @@ class ScannerViewModel @Inject constructor(
         viewModelScope.launch {
             scanRepo.applySessionAndTag(scanIds, sessionId, tagId, via)
         }
+        // Only prompt to open URLs when the user committed with a tag; skip / auto-skip
+        // implies the user just wanted it filed away.
+        val urlPrompt = if (tagId != null) firstUrlInBatch() else null
         pendingSeenRaws.clear()
+        pendingBatchRaws.clear()
         _state.value = _state.value.copy(
             pendingScanIds = emptyList(),
             pendingCount = 0,
@@ -316,9 +328,30 @@ class ScannerViewModel @Inject constructor(
             ocrBatchPeriodCode = null,
             completeness = BatchCompleteness(CompletenessStatus.EMPTY, ""),
             lastBoxes = emptyList(),
+            pendingUrlOpen = urlPrompt,
         )
         // AUTO_SKIP_ON_LEAVE doesn't deserve a cooldown — user is leaving anyway.
         if (via != "AUTO_SKIP_ON_LEAVE") startCooldownIfNeeded()
+    }
+
+    private fun firstUrlInBatch(): String? =
+        pendingBatchRaws
+            .map { it.trim() }
+            .firstOrNull {
+                it.startsWith("http://", ignoreCase = true) ||
+                    it.startsWith("https://", ignoreCase = true)
+            }
+
+    fun consumePendingUrlOpen(): String? {
+        val url = _state.value.pendingUrlOpen ?: return null
+        _state.value = _state.value.copy(pendingUrlOpen = null)
+        return url
+    }
+
+    fun dismissPendingUrlOpen() {
+        if (_state.value.pendingUrlOpen != null) {
+            _state.value = _state.value.copy(pendingUrlOpen = null)
+        }
     }
 
     /** User pressed 「+繼續累積」→ unblock camera, hide chips until next scan. */
