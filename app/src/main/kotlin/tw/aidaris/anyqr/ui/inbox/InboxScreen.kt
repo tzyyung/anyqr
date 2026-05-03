@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -191,6 +192,9 @@ fun InboxScreen(
                                     else openScan = row.scan
                                 },
                                 onLongClick = { viewModel.toggleSelection(row.scan.id) },
+                                onTogglePin = {
+                                    viewModel.setPinned(row.scan.id, !row.scan.pinned)
+                                },
                             )
                         }
                     }
@@ -414,6 +418,7 @@ private fun InboxRowItem(
     inSelection: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onTogglePin: () -> Unit,
 ) {
     val scan = row.scan
     val rowBg =
@@ -432,15 +437,6 @@ private fun InboxRowItem(
                     SelectionIndicator(selected)
                     Spacer(Modifier.width(8.dp))
                 }
-                if (scan.pinned) {
-                    Icon(
-                        Icons.Filled.Star,
-                        contentDescription = "已釘選",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
                 if (row.tags.isEmpty()) {
                     UntaggedChip()
                 } else {
@@ -454,6 +450,24 @@ private fun InboxRowItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.width(8.dp))
+                // Tap to pin/unpin without opening detail sheet. Filled gold
+                // star = pinned (sticks to top of date section); outline gray
+                // = not pinned.
+                IconButton(
+                    onClick = onTogglePin,
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        if (scan.pinned) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (scan.pinned) "取消釘選" else "釘選 (排到最上)",
+                        tint = if (scan.pinned)
+                            Color(0xFFFFC107)
+                        else
+                            MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
 
             Spacer(Modifier.height(4.dp))
