@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -22,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,8 +36,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 
 @Composable
 fun TagsScreen(
@@ -44,15 +45,33 @@ fun TagsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showCreate by remember { mutableStateOf(false) }
 
+    // Local visible list. During drag, onMove only mutates this; DB write
+    // happens once when the dragged item settles. Without this buffer, Room's
+    // observeAll Flow re-emits on every onMove, the LazyColumn rebuilds
+    // mid-animation, and the user sees the row jitter back to source-of-truth
+    // each frame.
+    var localTags by remember { mutableStateOf(state.tags) }
+    // Sync from VM when the *set* of tag ids changes (insert/delete/rename),
+    // not just the order — that way our local order during drag isn't stomped.
+    LaunchedEffect(state.tags) {
+        val incomingIds = state.tags.map { it.tag.id }.toSet()
+        val localIds = localTags.map { it.tag.id }.toSet()
+        if (incomingIds != localIds || localTags.isEmpty()) {
+            localTags = state.tags
+        } else {
+            // ids unchanged — keep local order, but refresh the row data so
+            // scanCount / name updates show through.
+            val byId = state.tags.associateBy { it.tag.id }
+            localTags = localTags.mapNotNull { byId[it.tag.id] }
+        }
+    }
+
     val lazyListState = rememberLazyListState()
-    // Track an "in-flight" reorder we're animating but haven't pushed to DB yet.
-    // ReorderableLazyList wants stable item IDs — use the tag list directly,
-    // mutating positions optimistically while the user drags, then commit to
-    // the repo on settle.
-    val reorderState = rememberReorderableLazyListState(
-        lazyListState = lazyListState,
-        onMove = { from, to -> viewModel.reorderByIndex(from.index, to.index) },
-    )
+    val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
+        localTags = localTags.toMutableList().apply {
+            add(to.index, removeAt(from.index))
+        }
+    }
 
     Scaffold(
         floatingActionButton = {
@@ -65,10 +84,18 @@ fun TagsScreen(
             state = lazyListState,
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
-            items(state.tags, key = { it.tag.id }) { row ->
+            items(localTags, key = { it.tag.id }) { row ->
                 ReorderableItem(reorderState, key = row.tag.id) { isDragging ->
-                    // Lift visually while dragging — Surface bumps elevation when
-                    // selected so the row stands out from its neighbors.
+                    // When this item finishes dragging, persist the now-final
+                    // local order to DB. Commit only on the rising edge of
+                    // !isDragging so we don't write while still dragging.
+                    LaunchedEffect(isDragging) {
+                        if (!isDragging) {
+                            val ids = localTags.map { it.tag.id }
+                            val current = state.tags.map { it.tag.id }
+                            if (ids != current) viewModel.reorder(ids)
+                        }
+                    }
                     val tonalElevation = if (isDragging) 8.dp else 0.dp
                     Surface(tonalElevation = tonalElevation) {
                         ListItem(
