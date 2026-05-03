@@ -174,6 +174,8 @@ fun InboxScreen(
             .firstOrNull { it.scan.id == s.id }
         ScanDetailSheet(
             scan = s,
+            currentTags = rowForOpen?.tags.orEmpty(),
+            allTags = state.allTags,
             extraRightItems = rowForOpen?.mergedRightItems.orEmpty(),
             extraScansInSession = (rowForOpen?.mergedRightScans.orEmpty() +
                 rowForOpen?.mergedOtherScans.orEmpty()),
@@ -183,6 +185,7 @@ fun InboxScreen(
             onShowAsQr = onShowAsQr,
             onTogglePin = viewModel::setPinned,
             onSetPaperPeriod = viewModel::setPaperInvoicePeriod,
+            onSetTag = viewModel::setTagForScan,
         )
     }
 

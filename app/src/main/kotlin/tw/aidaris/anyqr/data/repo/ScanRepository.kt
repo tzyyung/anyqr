@@ -30,6 +30,15 @@ class ScanRepository @Inject constructor(
 
     suspend fun removeTag(scanId: UUID, tagId: UUID) = scanTagDao.delete(scanId, tagId)
 
+    /** Replace all tags on [scanId] with [newTagId] (or none if null). */
+    suspend fun replaceTags(scanId: UUID, newTagId: UUID?, via: String) {
+        val current = scanTagDao.tagIdsForScans(listOf(scanId))
+        current.forEach { scanTagDao.delete(scanId, it) }
+        if (newTagId != null) {
+            scanTagDao.insert(ScanTagEntity(scanId, newTagId, Instant.now(), via))
+        }
+    }
+
     fun observeTagIds(scanId: UUID): Flow<List<UUID>> =
         scanTagDao.observeTagIdsForScan(scanId)
 

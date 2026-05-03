@@ -3,6 +3,7 @@ package tw.aidaris.anyqr.ui.inbox
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,6 +55,9 @@ fun ScanDetailSheet(
     extraRightItems: List<tw.aidaris.anyqr.data.decode.EInvoiceItem> = emptyList(),
     extraScansInSession: List<ScanEntity> = emptyList(),
     onSetPaperPeriod: (UUID, String) -> Unit = { _, _ -> },
+    currentTags: List<tw.aidaris.anyqr.data.db.TagEntity> = emptyList(),
+    allTags: List<tw.aidaris.anyqr.data.db.TagEntity> = emptyList(),
+    onSetTag: (UUID, UUID?) -> Unit = { _, _ -> },
     sellerVm: SellerLookupViewModel = hiltViewModel(),
     lotteryVm: LotteryViewModel = hiltViewModel(),
 ) {
@@ -177,6 +181,36 @@ fun ScanDetailSheet(
                 Text(scan.rawText, style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.height(12.dp))
+
+            // Tag picker — change classification of this scan.
+            if (allTags.isNotEmpty()) {
+                Text(
+                    "分類",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                val currentId = currentTags.firstOrNull()?.id
+                androidx.compose.foundation.lazy.LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    item("untagged") {
+                        androidx.compose.material3.FilterChip(
+                            selected = currentId == null,
+                            onClick = { onSetTag(scan.id, null) },
+                            label = { Text("未分類") },
+                        )
+                    }
+                    items(allTags, key = { it.id }) { t ->
+                        androidx.compose.material3.FilterChip(
+                            selected = t.id == currentId,
+                            onClick = { onSetTag(scan.id, t.id) },
+                            label = { Text(t.name) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
 
             if (openableUrl != null) {
                 OutlinedButton(

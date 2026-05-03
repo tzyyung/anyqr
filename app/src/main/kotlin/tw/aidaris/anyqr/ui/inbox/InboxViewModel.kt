@@ -43,6 +43,7 @@ data class DateSection(val label: String, val rows: List<InboxRow>)
 data class InboxUiState(
     val sections: List<DateSection> = emptyList(),
     val selectedIds: Set<UUID> = emptySet(),
+    val allTags: List<TagEntity> = emptyList(),
     val message: String? = null,
 )
 
@@ -70,6 +71,7 @@ class InboxViewModel @Inject constructor(
         InboxUiState(
             sections = groupByDay(scans, tagsByScan),
             selectedIds = sel,
+            allTags = tags,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
 
@@ -97,6 +99,11 @@ class InboxViewModel @Inject constructor(
     fun setPaperInvoicePeriod(scanId: UUID, periodCode: String) = viewModelScope.launch {
         val json = """{"periodCode":"$periodCode","kind":"paper"}"""
         scanRepo.updateParsedData(scanId, json)
+    }
+
+    /** Replace tags of [scanId] with the given tag (null = 未分類). */
+    fun setTagForScan(scanId: UUID, tagId: UUID?) = viewModelScope.launch {
+        scanRepo.replaceTags(scanId, tagId, "INBOX_DETAIL_EDIT")
     }
 
     fun exportAllTo(uri: Uri, onDone: (Boolean, String?) -> Unit) {
