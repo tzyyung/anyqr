@@ -80,6 +80,19 @@ class ScannerController(
         runCatching { camera?.cameraControl?.setZoomRatio(ratio) }
     }
 
+    /** Multiply current zoom by [factor], clamp to camera-reported bounds. Returns the new ratio. */
+    fun zoomBy(factor: Float): Float {
+        val cam = camera ?: return 1f
+        val zs = cam.cameraInfo.zoomState.value ?: return 1f
+        val target = (zs.zoomRatio * factor).coerceIn(zs.minZoomRatio, zs.maxZoomRatio)
+        runCatching { cam.cameraControl.setZoomRatio(target) }
+        return target
+    }
+
+    fun setTorch(enabled: Boolean) {
+        runCatching { camera?.cameraControl?.enableTorch(enabled) }
+    }
+
     @SuppressLint("UnsafeOptInUsageError")
     fun bind(ctx: Context, owner: LifecycleOwner, view: PreviewView) {
         previewView = view

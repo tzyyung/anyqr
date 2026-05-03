@@ -13,10 +13,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Icon
@@ -137,6 +140,18 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 
+    var torchOn by remember { mutableStateOf(false) }
+    var zoomDisplay by remember { mutableStateOf(1f) }
+    var zoomBumps by remember { mutableStateOf(0) }
+    var zoomVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(zoomBumps) {
+        if (zoomBumps > 0) {
+            zoomVisible = true
+            delay(1200)
+            zoomVisible = false
+        }
+    }
+
     val chipsVisible = state.pendingCount > 0 && !state.accumulating
 
     Box(Modifier.fillMaxSize()) {
@@ -144,6 +159,19 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             AndroidView(
                 factory = { c -> PreviewView(c).also { controller.bind(c, owner, it) } },
                 modifier = Modifier.fillMaxSize(),
+            )
+
+            // Pinch-to-zoom overlay (lives below the tap detector so single-finger
+            // taps still register first; Compose dispatches both pointerInput blocks).
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    detectTransformGestures { _, _, zoom, _ ->
+                        if (zoom != 1f) {
+                            zoomDisplay = controller.zoomBy(zoom)
+                            zoomBumps += 1
+                        }
+                    }
+                },
             )
 
             // Tap overlay for focus + visual indicator
@@ -203,11 +231,21 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 )
             }
 
-            // Top-right: OCR mode toggle + image picker
+            // Top-right: torch + OCR mode toggle + image picker
             androidx.compose.foundation.layout.Row(
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(onClick = {
+                    torchOn = !torchOn
+                    controller.setTorch(torchOn)
+                }) {
+                    Icon(
+                        if (torchOn) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                        contentDescription = if (torchOn) "關閉手電筒" else "開啟手電筒",
+                        tint = if (torchOn) Color(0xFFFFC107) else Color.White,
+                    )
+                }
                 IconButton(onClick = viewModel::toggleOcrMode) {
                     Icon(
                         Icons.Filled.TextFields,
@@ -221,6 +259,20 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                     )
                 }) {
                     Icon(Icons.Filled.Image, contentDescription = "從圖片選取", tint = Color.White)
+                }
+            }
+
+            // Transient zoom level indicator
+            if (zoomVisible) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    contentColor = Color.White,
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    Text(
+                        "%.1fx".format(zoomDisplay),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
                 }
             }
 
