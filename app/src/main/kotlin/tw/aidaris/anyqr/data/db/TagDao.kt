@@ -22,8 +22,11 @@ interface TagDao {
     @Delete
     suspend fun delete(tag: TagEntity)
 
-    @Query("SELECT * FROM tags ORDER BY createdAt ASC")
+    @Query("SELECT * FROM tags ORDER BY sortOrder ASC, createdAt ASC")
     fun observeAll(): Flow<List<TagEntity>>
+
+    @Query("UPDATE tags SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateSortOrder(id: UUID, sortOrder: Int)
 
     @Query("SELECT * FROM tags WHERE id = :id")
     suspend fun byId(id: UUID): TagEntity?

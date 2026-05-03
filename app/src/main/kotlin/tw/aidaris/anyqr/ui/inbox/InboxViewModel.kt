@@ -464,7 +464,49 @@ class InboxViewModel @Inject constructor(
                 rows += InboxRow(scan = scan, tags = tagsByScan[scan.id].orEmpty())
             }
         }
+
+        // Final pass: collapse rows whose primary left QR decodes to the SAME
+        // invoice number. This catches the cross-session case (A scanned in batch
+        // X then re-scanned later in batch Y) that earlier passes can't see —
+        // each batch's session group looked fine on its own, but together they're
+        // duplicates of one physical receipt. Keep earliest, fold the rest in.
+        val collapsed = mutableListOf<InboxRow>()
+        val seen = mutableSetOf<UUID>()
+        val rowsByInvoice = rows.groupBy { row ->
+            parser.parseLeft(row.scan.rawText)?.invoiceNumber
+        }
+        for (row in rows) {
+            if (row.scan.id in seen) continue
+            val invoiceNum = parser.parseLeft(row.scan.rawText)?.invoiceNumber
+            if (invoiceNum == null) {
+                collapsed += row
+                seen += row.scan.id
+                continue
+            }
+            val group = rowsByInvoice[invoiceNum].orEmpty()
+            if (group.size == 1) {
+                collapsed += row
+                seen += row.scan.id
+                continue
+            }
+            val earliest = group.minBy { it.scan.createdAt }
+            val others = group.filter { it.scan.id != earliest.scan.id }
+            val mergedItems = (earliest.mergedRightItems +
+                others.flatMap { it.mergedRightItems }).distinctBy { it.name }
+            val mergedRights = earliest.mergedRightScans + others.flatMap { it.mergedRightScans }
+            val mergedOthers = earliest.mergedOtherScans +
+                others.flatMap { listOf(it.scan) + it.mergedOtherScans }
+            val allIds = (earliest.allScanIds + others.flatMap { it.allScanIds }).distinct()
+            collapsed += earliest.copy(
+                mergedRightScans = mergedRights,
+                mergedRightItems = mergedItems,
+                mergedOtherScans = mergedOthers,
+                allScanIds = allIds,
+            )
+            group.forEach { seen += it.scan.id }
+        }
+
         // Sort merged result by primary scan's createdAt desc (across day buckets done later).
-        return rows.sortedByDescending { it.scan.createdAt }
+        return collapsed.sortedByDescending { it.scan.createdAt }
     }
 }

@@ -14,7 +14,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -321,18 +320,19 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             }
 
             // Zoom selector — discrete chips. Hidden while chip bar is up to
-            // declutter the tag picker.
+            // declutter the tag picker. Lifted well above the bottom edge so the
+            // Android gesture nav bar / bottom tab can't swallow the touches.
             if (!chipsVisible) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.55f),
                     shape = CircleShape,
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 16.dp, bottom = 24.dp),
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 96.dp),
                 ) {
                     androidx.compose.foundation.layout.Row(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // Filter to ratios this camera actually supports — otherwise
@@ -538,11 +538,14 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
 private fun ZoomChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val bg = if (selected) Color(0xFFFFC107) else Color.Transparent
     val fg = if (selected) Color.Black else Color.White
+    // 48dp = Material's recommended minimum touch target so chips don't get
+    // overlapped / fat-fingered with neighboring elements.
     Surface(
         color = bg,
         contentColor = fg,
         shape = CircleShape,
-        modifier = Modifier.size(40.dp).clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = Modifier.size(48.dp),
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             Text(

@@ -44,6 +44,13 @@ class TagRepository @Inject constructor(private val tagDao: TagDao) {
         tagDao.delete(cur)
     }
 
+    /** Persist a new ordering. Caller passes ids in display order; sortOrder is
+     *  assigned 0..N-1 so future inserts (default sortOrder=0) appear at the top
+     *  unless the user reorders. */
+    suspend fun reorder(orderedIds: List<UUID>) {
+        orderedIds.forEachIndexed { idx, id -> tagDao.updateSortOrder(id, idx) }
+    }
+
     suspend fun seedDefaultsIfEmpty() {
         if (tagDao.count() > 0) return
         val now = Instant.now()
@@ -56,8 +63,8 @@ class TagRepository @Inject constructor(private val tagDao: TagDao) {
             Triple("票卷", 0xFFD32F2F.toInt(), "用途:\n地點:\n日期時間:\n座位:"),
             Triple("發票", 0xFF00838F.toInt(), "店家:\n品項:\n備註:"),
         )
-        defaults.forEach { (name, color, tpl) ->
-            tagDao.insert(TagEntity(UUID.randomUUID(), name, color, 300, tpl, now))
+        defaults.forEachIndexed { idx, (name, color, tpl) ->
+            tagDao.insert(TagEntity(UUID.randomUUID(), name, color, 300, tpl, now, sortOrder = idx))
         }
     }
 }

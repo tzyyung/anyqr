@@ -36,4 +36,28 @@ class TagsViewModel @Inject constructor(
     fun delete(id: UUID) = viewModelScope.launch { repo.delete(id) }
     fun setNoteTemplate(id: UUID, template: String?) =
         viewModelScope.launch { repo.setNoteTemplate(id, template) }
+
+    /** Persist a new ordering of tags. Caller passes ids in display order. */
+    fun reorder(orderedIds: List<UUID>) =
+        viewModelScope.launch { repo.reorder(orderedIds) }
+
+    fun moveUp(index: Int) {
+        val cur = state.value.tags
+        if (index <= 0 || index >= cur.size) return
+        val ids = cur.map { it.tag.id }.toMutableList()
+        val tmp = ids[index]
+        ids[index] = ids[index - 1]
+        ids[index - 1] = tmp
+        reorder(ids)
+    }
+
+    fun moveDown(index: Int) {
+        val cur = state.value.tags
+        if (index < 0 || index >= cur.size - 1) return
+        val ids = cur.map { it.tag.id }.toMutableList()
+        val tmp = ids[index]
+        ids[index] = ids[index + 1]
+        ids[index + 1] = tmp
+        reorder(ids)
+    }
 }

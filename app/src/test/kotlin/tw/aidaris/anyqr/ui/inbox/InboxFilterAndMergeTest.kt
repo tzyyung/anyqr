@@ -159,6 +159,31 @@ class InboxFilterAndMergeTest {
         db.close()
     }
 
+    @Test fun mergeInvoicePairs_collapsesAcrossDifferentSessions() {
+        val (vm, db) = newVm()
+        val left = "AB12345678" + "1130601" + "9876" + "00000064" + "00000064" +
+            "00000000" + "12345678" + "ABCDABCDABCDABCDABCDABCD" +
+            ":**********:1:1:1:鉛筆:1:50"
+        val now = Instant.now()
+        // Same invoice number scanned in TWO different sessions (e.g. user
+        // accidentally scanned the same receipt in two separate batches with
+        // 30s+ gap). Without the cross-session collapse pass, this would render
+        // as two inbox rows.
+        val s1 = ScanEntity(
+            UUID.randomUUID(), left, "QR_CODE", "TEXT", null, null, null, false,
+            now, sessionId = "session-A",
+        )
+        val s2 = ScanEntity(
+            UUID.randomUUID(), left, "QR_CODE", "TEXT", null, null, null, false,
+            now.plusSeconds(120), sessionId = "session-B",
+        )
+        val rows = vm.mergeInvoicePairs(listOf(s1, s2), emptyMap())
+        assertThat(rows).hasSize(1)
+        assertThat(rows[0].scan.id).isEqualTo(s1.id)  // earliest kept
+        assertThat(rows[0].allScanIds).containsExactly(s1.id, s2.id)
+        db.close()
+    }
+
     @Test fun mergeInvoicePairs_attachesBarcodeByInvoiceNumberRegardlessOfTime() {
         val (vm, db) = newVm()
         val left = "AB12345678" + "1130601" + "9876" + "00000064" + "00000064" +

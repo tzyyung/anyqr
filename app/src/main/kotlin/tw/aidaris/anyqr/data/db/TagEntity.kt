@@ -14,4 +14,6 @@ data class TagEntity(
     val duplicateWindowSeconds: Int,
     val noteTemplate: String?,
     val createdAt: Instant,
+    /** Lower comes first. Allows manual reorder via drag in TagsScreen. */
+    val sortOrder: Int = 0,
 )
