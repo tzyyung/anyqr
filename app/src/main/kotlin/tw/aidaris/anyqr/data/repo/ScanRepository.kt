@@ -45,6 +45,10 @@ class ScanRepository @Inject constructor(
     suspend fun isRecentDuplicate(tagId: UUID, rawText: String, since: Instant): Boolean =
         scanDao.existsRecentInTag(tagId, rawText, since)
 
+    /** True if any prior scan represents this e-invoice number (left QR or barcode form). */
+    suspend fun existsByInvoiceNumber(invoice10: String): Boolean =
+        scanDao.existsByInvoiceNumber(invoice10)
+
     /**
      * Apply a sessionId to all [scanIds] and (optionally) tag them all with [tagId].
      * Used when the user finishes a batch by tapping a chip or 略過.

@@ -201,6 +201,19 @@ class ScannerViewModel @Inject constructor(
         return "raw:$raw"
     }
 
+    /** Strip "left:" / "barcode:" prefix and the dash from an invoice-shaped
+     *  dedupe key, returning the 10-char dashless invoice number. Null if the
+     *  key isn't an invoice (e.g. raw URL / generic QR). */
+    private fun invoice10FromKey(key: String): String? {
+        val invoiceWithDash = when {
+            key.startsWith("left:") -> key.removePrefix("left:")
+            key.startsWith("barcode:") -> key.removePrefix("barcode:")
+            else -> return null
+        }
+        // "AB-12345678" → "AB12345678"
+        return invoiceWithDash.replace("-", "").takeIf { it.length == 10 }
+    }
+
     /** Human-readable label for the badge above each bounding box during scan. */
     private fun typeLabel(input: BarcodeInput): String {
         val raw = input.rawText
@@ -355,6 +368,17 @@ class ScannerViewModel @Inject constructor(
         pendingBatchRaws += raw
         markIngested(key)
         viewModelScope.launch {
+            // For e-invoice scans (left QR / barcode), check DB for any prior
+            // scan of the same invoice number — covers the case where the
+            // VM-local 30s recency map has been wiped (app cold start, switched
+            // tabs, etc.) but the user has saved this invoice some time ago.
+            val invoice10 = invoice10FromKey(key)
+            if (invoice10 != null && scanRepo.existsByInvoiceNumber(invoice10)) {
+                pendingSeenRaws -= key
+                pendingBatchRaws.remove(raw)
+                _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
+                return@launch
+            }
             val scan = makeScanEntity(detected.input, imageUri = null)
             scanRepo.insert(scan)
             val flashAt = System.nanoTime()

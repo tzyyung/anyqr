@@ -54,4 +54,22 @@ interface ScanDao {
 
     @Query("UPDATE scans SET parsedData = :json WHERE id = :id")
     suspend fun updateParsedData(id: UUID, json: String?)
+
+    /**
+     * Returns true if any scan's rawText already represents this Taiwan e-invoice
+     * number, in either form:
+     *  - Left QR: rawText starts with the 10-char number "AB12345678…"
+     *  - 1D barcode: rawText is exactly 15 chars "_____AB12345678" (5 period
+     *    + 10 invoice). LIKE pattern uses 5 underscores as wildcards.
+     *
+     * [invoice10] is the dashless form, e.g. "AB12345678".
+     */
+    @Query(
+        """SELECT EXISTS(
+              SELECT 1 FROM scans
+              WHERE rawText LIKE :invoice10 || '%'
+                 OR rawText LIKE '_____' || :invoice10
+           )"""
+    )
+    suspend fun existsByInvoiceNumber(invoice10: String): Boolean
 }
