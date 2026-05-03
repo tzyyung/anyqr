@@ -61,6 +61,13 @@ fun SettingsScreen(
             )
 
             androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+            Text("掃完一批後暫停掃描：${cooldownLabel(state.postBatchCooldownSeconds)}")
+            FlowRowCooldownChips(
+                current = state.postBatchCooldownSeconds,
+                onSelect = viewModel::setPostBatchCooldown,
+            )
+
+            androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
             Text("資料完整時的回饋", style = MaterialTheme.typography.titleSmall)
             ToggleRow(
                 label = "完成時振動",
@@ -136,4 +143,25 @@ private fun secondsToLabel(seconds: Int): String = when (seconds) {
     300 -> "5 分鐘"
     1800 -> "30 分鐘"
     else -> "$seconds 秒"
+}
+
+private fun cooldownLabel(seconds: Int): String = if (seconds <= 0) "停用" else "$seconds 秒"
+
+@Composable
+private fun FlowRowCooldownChips(current: Int, onSelect: (Int) -> Unit) {
+    val options = listOf(0, 1, 2, 3, 5, 10)
+    androidx.compose.foundation.layout.Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { value ->
+            AssistChip(
+                onClick = { onSelect(value) },
+                label = {
+                    Text(
+                        if (value == current) "✓ ${cooldownLabel(value)}" else cooldownLabel(value),
+                    )
+                },
+            )
+        }
+    }
 }

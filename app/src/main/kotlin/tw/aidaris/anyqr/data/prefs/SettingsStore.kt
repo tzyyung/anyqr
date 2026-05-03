@@ -21,6 +21,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
     private val seededKey = stringPreferencesKey("seeded_v1")
     private val hapticKey = stringPreferencesKey("haptic_on_complete")
     private val soundKey = stringPreferencesKey("sound_on_complete")
+    private val postBatchCooldownKey = intPreferencesKey("post_batch_cooldown_seconds")
 
     val activeTagId: Flow<UUID?> =
         ctx.dataStore.data.map { it[activeTagKey]?.let(UUID::fromString) }
@@ -36,6 +37,14 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
 
     val soundOnCompleteFlow: Flow<Boolean> =
         ctx.dataStore.data.map { it[soundKey] == "1" }
+
+    /** Seconds to keep camera ingestion paused after finishing a batch. 0 = no pause. */
+    val postBatchCooldownSecondsFlow: Flow<Int> =
+        ctx.dataStore.data.map { it[postBatchCooldownKey] ?: 2 }
+
+    suspend fun setPostBatchCooldownSeconds(seconds: Int) {
+        ctx.dataStore.edit { it[postBatchCooldownKey] = seconds.coerceIn(0, 30) }
+    }
 
     suspend fun setHapticOnComplete(enabled: Boolean) {
         ctx.dataStore.edit { it[hapticKey] = if (enabled) "1" else "0" }

@@ -50,6 +50,7 @@ class ScannerViewModelTest {
             settings = mockk(relaxed = true) {
                 every { hapticOnCompleteFlow } returns kotlinx.coroutines.flow.flowOf(false)
                 every { soundOnCompleteFlow } returns kotlinx.coroutines.flow.flowOf(false)
+                every { postBatchCooldownSecondsFlow } returns kotlinx.coroutines.flow.flowOf(0)
             },
         )
         return Triple(vm, scanRepo, db)

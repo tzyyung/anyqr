@@ -330,6 +330,27 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 )
             }
 
+            // Cooldown overlay: shown for the configured pause after a batch
+            // finishes, so the same QR doesn't immediately re-ingest.
+            if (state.cooldownRemainingMs > 0L) {
+                val seconds = (state.cooldownRemainingMs + 999L) / 1000L
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        color = Color(0xFF1B5E20).copy(alpha = 0.95f),
+                        contentColor = Color.White,
+                    ) {
+                        Text(
+                            "已存檔 — $seconds 秒後繼續掃描",
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+
             // Brief green confirmation flash on each accepted scan
             AnimatedVisibility(
                 visible = flashVisible,

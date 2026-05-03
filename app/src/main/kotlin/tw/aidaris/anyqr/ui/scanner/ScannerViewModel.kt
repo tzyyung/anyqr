@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +59,10 @@ data class ScannerUiState(
     /** nanoTime stamp emitted every time completeness flips to COMPLETE.
      *  Screen reads this as a one-shot trigger for haptic / sound feedback. */
     val completionPing: Long = 0L,
+    /** Milliseconds remaining of the post-batch cooldown (camera ingestion paused). 0 = not active. */
+    val cooldownRemainingMs: Long = 0L,
+    /** Total cooldown duration that started this run (for UI progress). */
+    val cooldownTotalMs: Long = 0L,
 )
 
 @HiltViewModel
@@ -108,6 +114,31 @@ class ScannerViewModel @Inject constructor(
         settings.soundOnCompleteFlow.stateIn(
             viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false,
         )
+    private val postBatchCooldownSeconds: StateFlow<Int> =
+        settings.postBatchCooldownSecondsFlow.stateIn(
+            viewModelScope, SharingStarted.Eagerly, 2,
+        )
+
+    private var cooldownJob: Job? = null
+
+    private fun startCooldownIfNeeded() {
+        val seconds = postBatchCooldownSeconds.value
+        cooldownJob?.cancel()
+        if (seconds <= 0) {
+            if (_state.value.cooldownRemainingMs != 0L) {
+                _state.value = _state.value.copy(cooldownRemainingMs = 0L, cooldownTotalMs = 0L)
+            }
+            return
+        }
+        val totalMs = seconds * 1000L
+        _state.value = _state.value.copy(cooldownRemainingMs = totalMs, cooldownTotalMs = totalMs)
+        cooldownJob = viewModelScope.launch {
+            delay(totalMs)
+            _state.value = _state.value.copy(cooldownRemainingMs = 0L, cooldownTotalMs = 0L)
+        }
+    }
+
+    private fun inCooldown(): Boolean = _state.value.cooldownRemainingMs > 0L
 
     init {
         viewModelScope.launch {
@@ -129,6 +160,7 @@ class ScannerViewModel @Inject constructor(
     }
 
     private fun ingest(detected: DetectedBarcode) {
+        if (inCooldown()) return
         val raw = detected.input.rawText
         if (eInvoiceParser.isEmptyRightQr(raw)) return
         // CODE_39 has no built-in checksum and ML Kit happily emits partial reads
@@ -250,6 +282,8 @@ class ScannerViewModel @Inject constructor(
             ocrBatchPeriodCode = null,
             completeness = BatchCompleteness(CompletenessStatus.EMPTY, ""),
         )
+        // AUTO_SKIP_ON_LEAVE doesn't deserve a cooldown — user is leaving anyway.
+        if (via != "AUTO_SKIP_ON_LEAVE") startCooldownIfNeeded()
     }
 
     /** User pressed 「+繼續累積」→ unblock camera, hide chips until next scan. */
@@ -282,6 +316,7 @@ class ScannerViewModel @Inject constructor(
      * paper-invoice scans in the current batch that still lack a period.
      */
     fun onPaperInvoicesFromOcr(matches: List<PaperInvoiceMatch>, framePeriodCode: String?) {
+        if (inCooldown()) return
         // Allow follow-up frames (period only) even when chips are showing — they
         // augment the in-progress batch without creating new pending entries.
         val canIngestNew = _state.value.pendingScanIds.isEmpty() || _state.value.accumulating

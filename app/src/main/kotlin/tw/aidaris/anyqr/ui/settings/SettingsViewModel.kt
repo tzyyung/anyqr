@@ -19,6 +19,7 @@ data class SettingsUiState(
     val defaultDuplicateWindowSeconds: Int = 300,
     val hapticOnComplete: Boolean = false,
     val soundOnComplete: Boolean = false,
+    val postBatchCooldownSeconds: Int = 2,
 )
 
 @HiltViewModel
@@ -32,8 +33,9 @@ class SettingsViewModel @Inject constructor(
         store.defaultDuplicateWindowSeconds,
         store.hapticOnCompleteFlow,
         store.soundOnCompleteFlow,
-    ) { dup, haptic, sound ->
-        SettingsUiState(dup, haptic, sound)
+        store.postBatchCooldownSecondsFlow,
+    ) { dup, haptic, sound, cooldown ->
+        SettingsUiState(dup, haptic, sound, cooldown)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun setDefaultDupWindow(seconds: Int) =
@@ -44,6 +46,9 @@ class SettingsViewModel @Inject constructor(
 
     fun setSound(enabled: Boolean) =
         viewModelScope.launch { store.setSoundOnComplete(enabled) }
+
+    fun setPostBatchCooldown(seconds: Int) =
+        viewModelScope.launch { store.setPostBatchCooldownSeconds(seconds) }
 
     fun clearAllData(onDone: () -> Unit) = viewModelScope.launch {
         withContext(Dispatchers.IO) {
