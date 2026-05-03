@@ -281,6 +281,32 @@ class ScannerViewModel @Inject constructor(
         else -> false
     }
 
+    /** Format-specific length / shape sanity for 1D barcodes. ML Kit can return
+     *  partial reads that pass its internal decoder but obviously can't be a
+     *  real product code (e.g. 9-digit "011187713" — half of an EAN-13).
+     *  Returns true if the read looks legitimate for its format. */
+    private fun isValidOneDRead(format: Int, raw: String): Boolean {
+        val len = raw.length
+        val allDigits = raw.all { it.isDigit() }
+        return when (format) {
+            // Fixed-length numeric formats.
+            ScanDecoder.FORMAT_EAN_13 -> len == 13 && allDigits
+            ScanDecoder.FORMAT_EAN_8 -> len == 8 && allDigits
+            ScanDecoder.FORMAT_UPC_A -> len == 12 && allDigits
+            ScanDecoder.FORMAT_UPC_E -> (len == 6 || len == 8) && allDigits
+            // ITF is interleaved 2-of-5: must be even-length numeric ≥ 6.
+            ScanDecoder.FORMAT_ITF -> len >= 6 && len % 2 == 0 && allDigits
+            // CODE_39 specifically validated upstream against the invoice form.
+            // CODE_128 / CODE_93 / CODABAR are variable; trust ML Kit but reject
+            // suspiciously short numeric-only reads (< 6 chars).
+            ScanDecoder.FORMAT_CODE_128,
+            ScanDecoder.FORMAT_CODE_93,
+            ScanDecoder.FORMAT_CODABAR,
+            -> !(len < 6 && allDigits)
+            else -> true
+        }
+    }
+
     private fun isRecentlyIngested(key: String): Boolean {
         val now = System.currentTimeMillis()
         val cutoff = now - crossBatchDedupeWindowMs
@@ -381,11 +407,14 @@ class ScannerViewModel @Inject constructor(
         // anything that doesn't pass that strict shape check.
         if (detected.input.format == ScanDecoder.FORMAT_CODE_39 &&
             eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null) return
+        // Format-specific length / shape sanity for other 1D barcodes — drop
+        // obvious partial reads (e.g. 9-digit half of an EAN-13).
+        if (isOneDBarcode(detected.input.format) &&
+            !isValidOneDRead(detected.input.format, raw)) return
         // If the batch is already an e-invoice (left QR / valid invoice barcode
         // present), reject any other 1D barcode that isn't the matching invoice
         // CODE_39. Real receipts often carry unrelated 1D codes (店家內部單號,
-        // SKU, etc.) that ML Kit happily ingests alongside the invoice codes —
-        // those land as orphan 9-digit / 13-digit numbers in the batch.
+        // SKU, etc.) that ML Kit happily ingests alongside the invoice codes.
         if (isOneDBarcode(detected.input.format) &&
             eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null &&
             batchHasInvoiceAnchor()
