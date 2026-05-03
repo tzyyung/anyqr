@@ -45,10 +45,20 @@ data class InboxRow(
     val allScanIds: List<UUID> = listOf(scan.id),
 )
 data class DateSection(val label: String, val rows: List<InboxRow>)
+
+sealed interface InboxFilter {
+    data object All : InboxFilter
+    data class ByTag(val tagId: UUID) : InboxFilter
+    data object Untagged : InboxFilter
+    data object UrlOnly : InboxFilter
+}
+
 data class InboxUiState(
     val sections: List<DateSection> = emptyList(),
     val selectedIds: Set<UUID> = emptySet(),
     val allTags: List<TagEntity> = emptyList(),
+    val filter: InboxFilter = InboxFilter.All,
+    val totalCount: Int = 0,
     val message: String? = null,
 )
 
@@ -91,6 +101,7 @@ class InboxViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val selected = MutableStateFlow<Set<UUID>>(emptySet())
+    private val filter = MutableStateFlow<InboxFilter>(InboxFilter.All)
     private val _bulkLottery = MutableStateFlow(BulkLotteryResult())
     val bulkLottery: StateFlow<BulkLotteryResult> = _bulkLottery.asStateFlow()
 
@@ -99,17 +110,43 @@ class InboxViewModel @Inject constructor(
         scanTagDao.observeAll(),
         tagDao.observeAll(),
         selected,
-    ) { scans, links, tags, sel ->
+        filter,
+    ) { args ->
+        @Suppress("UNCHECKED_CAST")
+        val scans = args[0] as List<ScanEntity>
+        @Suppress("UNCHECKED_CAST")
+        val links = args[1] as List<tw.aidaris.anyqr.data.db.ScanTagEntity>
+        @Suppress("UNCHECKED_CAST")
+        val tags = args[2] as List<TagEntity>
+        @Suppress("UNCHECKED_CAST")
+        val sel = args[3] as Set<UUID>
+        val f = args[4] as InboxFilter
         val tagById = tags.associateBy { it.id }
         val tagsByScan: Map<UUID, List<TagEntity>> =
             links.groupBy { it.scanId }
                 .mapValues { (_, list) -> list.mapNotNull { tagById[it.tagId] } }
+        val allRows = mergeInvoicePairs(scans, tagsByScan)
+        val filtered = applyFilter(allRows, f)
         InboxUiState(
-            sections = groupByDay(scans, tagsByScan),
+            sections = sectionByDay(filtered),
             selectedIds = sel,
             allTags = tags,
+            filter = f,
+            totalCount = allRows.size,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
+
+    fun setFilter(f: InboxFilter) { filter.value = f }
+
+    private fun applyFilter(rows: List<InboxRow>, f: InboxFilter): List<InboxRow> = when (f) {
+        is InboxFilter.All -> rows
+        is InboxFilter.Untagged -> rows.filter { it.tags.isEmpty() }
+        is InboxFilter.ByTag -> rows.filter { row -> row.tags.any { it.id == f.tagId } }
+        is InboxFilter.UrlOnly -> rows.filter { row ->
+            val t = row.scan.rawText.trim()
+            t.startsWith("http://", true) || t.startsWith("https://", true)
+        }
+    }
 
     fun toggleSelection(id: UUID) {
         selected.value = selected.value.let { cur ->
@@ -277,13 +314,9 @@ class InboxViewModel @Inject constructor(
         }
     }
 
-    private fun groupByDay(
-        scans: List<ScanEntity>,
-        tagsByScan: Map<UUID, List<TagEntity>>,
-    ): List<DateSection> {
-        val merged = mergeInvoicePairs(scans, tagsByScan)
+    private fun sectionByDay(rows: List<InboxRow>): List<DateSection> {
         val today = LocalDate.now()
-        return merged.groupBy { LocalDate.ofInstant(it.scan.createdAt, ZoneId.systemDefault()) }
+        return rows.groupBy { LocalDate.ofInstant(it.scan.createdAt, ZoneId.systemDefault()) }
             .toSortedMap(compareByDescending { it })
             .map { (day, items) ->
                 val label = when (day) {

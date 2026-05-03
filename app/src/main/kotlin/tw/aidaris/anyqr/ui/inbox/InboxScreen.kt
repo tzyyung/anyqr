@@ -142,15 +142,29 @@ fun InboxScreen(
             }
         },
     ) { padding ->
-        if (state.sections.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("還沒有任何掃描", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            // Filter chips — hidden during selection mode (clutter).
+            if (!inSelection && state.totalCount > 0) {
+                FilterChipsRow(
+                    current = state.filter,
+                    allTags = state.allTags,
+                    onSelect = viewModel::setFilter,
+                )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
+
+            if (state.sections.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (state.totalCount == 0) "還沒有任何掃描"
+                        else "目前篩選沒有符合的項目",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
                 state.sections.forEachIndexed { sectionIdx, section ->
                     if (sectionIdx > 0) {
                         item(key = "div-${section.label}") {
@@ -165,17 +179,18 @@ fun InboxScreen(
                         SectionHeader(section.label, section.rows.size)
                     }
 
-                    items(section.rows, key = { it.scan.id }) { row ->
-                        InboxRowItem(
-                            row = row,
-                            selected = state.selectedIds.contains(row.scan.id),
-                            inSelection = inSelection,
-                            onClick = {
-                                if (inSelection) viewModel.toggleSelection(row.scan.id)
-                                else openScan = row.scan
-                            },
-                            onLongClick = { viewModel.toggleSelection(row.scan.id) },
-                        )
+                        items(section.rows, key = { it.scan.id }) { row ->
+                            InboxRowItem(
+                                row = row,
+                                selected = state.selectedIds.contains(row.scan.id),
+                                inSelection = inSelection,
+                                onClick = {
+                                    if (inSelection) viewModel.toggleSelection(row.scan.id)
+                                    else openScan = row.scan
+                                },
+                                onLongClick = { viewModel.toggleSelection(row.scan.id) },
+                            )
+                        }
                     }
                 }
             }
@@ -317,6 +332,47 @@ fun InboxScreen(
                 TextButton(onClick = viewModel::clearBulkLotteryResult) { Text("關閉") }
             },
         )
+    }
+}
+
+@Composable
+private fun FilterChipsRow(
+    current: InboxFilter,
+    allTags: List<TagEntity>,
+    onSelect: (InboxFilter) -> Unit,
+) {
+    androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        item("all") {
+            androidx.compose.material3.FilterChip(
+                selected = current is InboxFilter.All,
+                onClick = { onSelect(InboxFilter.All) },
+                label = { Text("全部") },
+            )
+        }
+        items(allTags, key = { "tag-${it.id}" }) { t ->
+            androidx.compose.material3.FilterChip(
+                selected = current is InboxFilter.ByTag && current.tagId == t.id,
+                onClick = { onSelect(InboxFilter.ByTag(t.id)) },
+                label = { Text(t.name) },
+            )
+        }
+        item("untagged") {
+            androidx.compose.material3.FilterChip(
+                selected = current is InboxFilter.Untagged,
+                onClick = { onSelect(InboxFilter.Untagged) },
+                label = { Text("未分類") },
+            )
+        }
+        item("url") {
+            androidx.compose.material3.FilterChip(
+                selected = current is InboxFilter.UrlOnly,
+                onClick = { onSelect(InboxFilter.UrlOnly) },
+                label = { Text("連結") },
+            )
+        }
     }
 }
 
