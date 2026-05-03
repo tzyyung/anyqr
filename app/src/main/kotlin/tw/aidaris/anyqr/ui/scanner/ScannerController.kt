@@ -55,7 +55,29 @@ class ScannerController(
     private val onPaperInvoices: (matches: List<PaperInvoiceMatch>, framePeriodCode: String?) -> Unit,
 ) {
     private val executor = Executors.newSingleThreadExecutor()
-    private val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().build())
+    // Restrict the ML Kit decoder to formats this app actually handles — per
+    // ML Kit docs, narrowing the format list improves both detection latency
+    // and accuracy. CODE_39 (Taiwan e-invoice barcode) was being missed at
+    // close range with the unrestricted decoder.
+    private val scanner = BarcodeScanning.getClient(
+        BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(
+                Barcode.FORMAT_QR_CODE,
+                Barcode.FORMAT_CODE_39,
+                Barcode.FORMAT_CODE_128,
+                Barcode.FORMAT_CODE_93,
+                Barcode.FORMAT_CODABAR,
+                Barcode.FORMAT_EAN_13,
+                Barcode.FORMAT_EAN_8,
+                Barcode.FORMAT_ITF,
+                Barcode.FORMAT_UPC_A,
+                Barcode.FORMAT_UPC_E,
+                Barcode.FORMAT_PDF417,
+                Barcode.FORMAT_DATA_MATRIX,
+                Barcode.FORMAT_AZTEC,
+            )
+            .build()
+    )
     // Chinese model also recognises latin/digits, so 字軌+8位 still parses.
     private val textRecognizer =
         TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
