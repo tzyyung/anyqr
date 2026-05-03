@@ -172,6 +172,11 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             anchorNoticeVisible = false
         }
     }
+    // Mutually exclusive: when "已掃過" fires, hide the anchor notice so the
+    // user doesn't see two banners at once. Same physical right QR can decode
+    // slightly differently across frames; one frame may hit existsByRawText
+    // while another doesn't, so both notices end up firing within 2 seconds.
+    val showAnchor = anchorNoticeVisible && !duplicateNoticeVisible
 
 
     LaunchedEffect(state.lastFlashAt) {
@@ -488,14 +493,12 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
 
             // Right QR scanned without an invoice-number anchor in the batch —
             // one-shot orange toast prompting user to scan the number side first.
-            // Offset 48dp below the duplicate notice so they don't overlap if
-            // both fire close together.
-            if (anchorNoticeVisible) {
-                val topOffset = if (duplicateNoticeVisible) 144.dp else 96.dp
+            // Hidden when the duplicate notice is also up (mutually exclusive).
+            if (showAnchor) {
                 Surface(
                     color = Color(0xFFE65100).copy(alpha = 0.95f),
                     contentColor = Color.White,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = topOffset),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 96.dp),
                 ) {
                     Text(
                         "請先掃發票號碼那一面（左 QR 或下方條碼）",

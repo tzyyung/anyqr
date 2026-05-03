@@ -538,10 +538,27 @@ class ScannerViewModel @Inject constructor(
                 val storedUri = runCatching { imageStore.importImage(uri) }.getOrNull()
                 val barcodes = imageScanner.scan(uri)
                 if (barcodes.isNotEmpty()) {
-                    barcodes.forEach { input ->
+                    // Sort so left QRs / barcodes (carry invoice number) ingest
+                    // before right QRs — otherwise picking a right-QR image first
+                    // would be rejected by the anchor rule even when a left-QR
+                    // image is in the same selection.
+                    val sortedBarcodes = barcodes.sortedBy { input ->
+                        when {
+                            eInvoiceParser.parseLeft(input.rawText) != null -> 0
+                            eInvoiceParser.parseBarcodeInvoiceNumber(input.rawText) != null -> 1
+                            else -> 2
+                        }
+                    }
+                    sortedBarcodes.forEach { input ->
                         if (input.format == ScanDecoder.FORMAT_CODE_39 &&
                             eInvoiceParser.parseBarcodeInvoiceNumber(input.rawText) == null
                         ) return@forEach
+                        // Apply the same right-without-anchor rule as live scan
+                        // so picking only a right-QR image doesn't create an
+                        // orphan right-only batch.
+                        val isRightQr = input.rawText.startsWith("**") &&
+                            eInvoiceParser.parseRightItems(input.rawText).isNotEmpty()
+                        if (isRightQr && !batchHasInvoiceAnchor()) return@forEach
                         val key = dedupeKey(input.rawText)
                         if (key in pendingSeenRaws) return@forEach
                         if (isRecentlyIngested(key)) return@forEach
