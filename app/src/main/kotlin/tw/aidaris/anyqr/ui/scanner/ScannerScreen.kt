@@ -392,6 +392,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                     pendingCount = state.pendingCount,
                     onPick = viewModel::applyTagToBatch,
                     onSkip = viewModel::skipBatch,
+                    onDiscard = viewModel::discardBatch,
                     onContinueAccumulating = viewModel::continueAccumulating,
                     modifier = Modifier.align(Alignment.BottomCenter),
                     suggestedTagName = state.completeness.suggestedTagName,

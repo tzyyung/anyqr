@@ -354,6 +354,33 @@ class ScannerViewModel @Inject constructor(
         }
     }
 
+    /** User pressed 「放棄」→ delete pending scans entirely (no save). For misscans /
+     *  OCR mistakes — start clean. */
+    fun discardBatch() {
+        val scanIds = _state.value.pendingScanIds
+        if (scanIds.isEmpty()) return
+        viewModelScope.launch {
+            scanIds.forEach { scanRepo.delete(it) }
+        }
+        // Wipe recency for these raws too so user can immediately re-scan them
+        // (unlike a normal save where 30s dedupe would block).
+        pendingBatchRaws.forEach { raw ->
+            recentIngestedAt.remove(dedupeKey(raw))
+        }
+        pendingSeenRaws.clear()
+        pendingBatchRaws.clear()
+        _state.value = _state.value.copy(
+            pendingScanIds = emptyList(),
+            pendingCount = 0,
+            accumulating = false,
+            ocrBatchNumber = null,
+            ocrBatchPeriodCode = null,
+            completeness = BatchCompleteness(CompletenessStatus.EMPTY, ""),
+            lastBoxes = emptyList(),
+            todayCount = (_state.value.todayCount - scanIds.size).coerceAtLeast(0),
+        )
+    }
+
     /** User pressed 「+繼續累積」→ unblock camera, hide chips until next scan. */
     fun continueAccumulating() {
         if (_state.value.pendingScanIds.isEmpty()) return

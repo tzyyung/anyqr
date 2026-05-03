@@ -35,6 +35,7 @@ fun TagPickerBar(
     pendingCount: Int,
     onPick: (UUID) -> Unit,
     onSkip: () -> Unit,
+    onDiscard: () -> Unit,
     onContinueAccumulating: () -> Unit,
     modifier: Modifier = Modifier,
     suggestedTagName: String? = null,
@@ -86,7 +87,10 @@ fun TagPickerBar(
             // Action row
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onSkip) {
-                    Text("略過 (存為未分類)", color = Color.White)
+                    Text("略過", color = Color.White)
+                }
+                TextButton(onClick = onDiscard) {
+                    Text("放棄", color = Color(0xFFFF8A80))
                 }
                 Spacer(Modifier.weight(1f))
                 OutlinedButton(onClick = onContinueAccumulating) {
