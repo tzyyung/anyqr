@@ -68,31 +68,25 @@ object BatchCompletenessAnalyzer {
             val declared = parseDeclaredItemCount(leftScan.rawText)
             val actual = left.items.size +
                 rightScans.sumOf { parser.parseRightItems(it.rawText).size }
-            // Receipt is "complete from QR's perspective" once we've seen left
-            // + at least one right QR (or the QR itself encodes everything in
-            // the left tail and there's no right). The declared 品項數 is
-            // only a loose hint: many POS (e.g. 7-11) write declared = product
-            // count but their QRs don't carry every item — the rest sits on
-            // 財政部's server and is only viewable via 國稅局明細查詢. So we
-            // shouldn't keep nagging "PARTIAL 4/5" when both QRs are in.
+            // Real receipts (e.g. 7-11) ALWAYS carry left QR + right QR + 1D
+            // barcode regardless of item count, even for a single-item receipt.
+            // 品項數 is unreliable for completeness — POS can declare 1 while
+            // still printing all 3 codes. So gate COMPLETE on actually having
+            // the right QR (the barcode is bonus / lottery-only).
             val countSuffix = if (declared != null) " · 品項 $actual/$declared" else ""
-            return when {
-                rightScans.isNotEmpty() -> BatchCompleteness(
+            return if (rightScans.isNotEmpty()) {
+                BatchCompleteness(
                     CompletenessStatus.COMPLETE,
                     label = "✓ 新電子發票$countSuffix",
                     progress = 1f,
                     suggestedTagName = "發票",
                 )
-                declared == null || declared <= left.items.size -> BatchCompleteness(
-                    CompletenessStatus.COMPLETE,
-                    label = "✓ 新電子發票$countSuffix",
-                    progress = 1f,
-                    suggestedTagName = "發票",
-                )
-                else -> BatchCompleteness(
+            } else {
+                BatchCompleteness(
                     CompletenessStatus.PARTIAL,
                     label = "新電子發票$countSuffix · 建議掃右 QR",
-                    progress = left.items.size.toFloat() / declared.toFloat(),
+                    progress = if (declared != null) left.items.size.toFloat() / declared else null,
+                    suggestedTagName = "發票",
                 )
             }
         }
