@@ -77,6 +77,7 @@ dependencies {
     implementation(libs.mlkit.text.recognition.chinese)
     implementation(libs.zxing.core)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.reorderable)
 
     testImplementation(libs.junit)
     testImplementation(libs.truth)

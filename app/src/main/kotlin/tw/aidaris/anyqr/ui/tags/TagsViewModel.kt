@@ -41,23 +41,13 @@ class TagsViewModel @Inject constructor(
     fun reorder(orderedIds: List<UUID>) =
         viewModelScope.launch { repo.reorder(orderedIds) }
 
-    fun moveUp(index: Int) {
+    /** Drag-to-reorder helper: move item at [from] to [to] and persist. */
+    fun reorderByIndex(from: Int, to: Int) {
         val cur = state.value.tags
-        if (index <= 0 || index >= cur.size) return
+        if (from !in cur.indices || to !in cur.indices || from == to) return
         val ids = cur.map { it.tag.id }.toMutableList()
-        val tmp = ids[index]
-        ids[index] = ids[index - 1]
-        ids[index - 1] = tmp
-        reorder(ids)
-    }
-
-    fun moveDown(index: Int) {
-        val cur = state.value.tags
-        if (index < 0 || index >= cur.size - 1) return
-        val ids = cur.map { it.tag.id }.toMutableList()
-        val tmp = ids[index]
-        ids[index] = ids[index + 1]
-        ids[index + 1] = tmp
+        val moved = ids.removeAt(from)
+        ids.add(to, moved)
         reorder(ids)
     }
 }
