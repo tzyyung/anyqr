@@ -478,11 +478,23 @@ class InboxViewModel @Inject constructor(
         // duplicates of one physical receipt. Keep earliest, fold the rest in.
         val collapsed = mutableListOf<InboxRow>()
         val seen = mutableSetOf<UUID>()
-        // Extract invoice number from EITHER a left-QR primary or a barcode
-        // primary so a barcode-stub row collapses with a later left-QR row.
-        fun invoiceOf(row: InboxRow): String? =
-            parser.parseLeft(row.scan.rawText)?.invoiceNumber
-                ?: parser.parseBarcodeInvoiceNumber(row.scan.rawText)
+        // Extract invoice number from a left-QR primary, a barcode primary, or
+        // a paper-invoice OCR primary (kind=paper) so all three forms collapse
+        // when they happen to be the same physical receipt scanned twice.
+        fun invoiceOf(row: InboxRow): String? {
+            parser.parseLeft(row.scan.rawText)?.invoiceNumber?.let { return it }
+            parser.parseBarcodeInvoiceNumber(row.scan.rawText)?.let { return it }
+            // Paper invoice: rawText is "AB12345678" (10 chars), parsedData has
+            // kind=paper. Use the dashed form so it can't accidentally collide
+            // with a 10-char string in some other scan.
+            if (row.scan.parsedData?.contains("\"kind\":\"paper\"") == true &&
+                row.scan.rawText.length == 10
+            ) {
+                val r = row.scan.rawText
+                return "${r.substring(0, 2)}-${r.substring(2)}"
+            }
+            return null
+        }
         val rowsByInvoice = rows.groupBy { invoiceOf(it) }
         for (row in rows) {
             if (row.scan.id in seen) continue

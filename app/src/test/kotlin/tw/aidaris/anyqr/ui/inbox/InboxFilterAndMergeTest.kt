@@ -184,6 +184,30 @@ class InboxFilterAndMergeTest {
         db.close()
     }
 
+    @Test fun mergeInvoicePairs_collapsesPaperInvoiceAcrossSessions() {
+        val (vm, db) = newVm()
+        val now = Instant.now()
+        // Same paper invoice (AB-12345678) scanned twice in different sessions.
+        // Without paper-aware invoiceOf(), they'd render as two inbox rows.
+        val s1 = ScanEntity(
+            UUID.randomUUID(), "AB12345678", "UNKNOWN", "TEXT",
+            parsedData = """{"periodCode":"11502","kind":"paper"}""",
+            note = null, imageUri = null, pinned = false,
+            createdAt = now, sessionId = "session-A",
+        )
+        val s2 = ScanEntity(
+            UUID.randomUUID(), "AB12345678", "UNKNOWN", "TEXT",
+            parsedData = """{"periodCode":"11502","kind":"paper"}""",
+            note = null, imageUri = null, pinned = false,
+            createdAt = now.plusSeconds(60 * 60),  // 1 hour later
+            sessionId = "session-B",
+        )
+        val rows = vm.mergeInvoicePairs(listOf(s1, s2), emptyMap())
+        assertThat(rows).hasSize(1)
+        assertThat(rows[0].allScanIds).containsExactly(s1.id, s2.id)
+        db.close()
+    }
+
     @Test fun mergeInvoicePairs_attachesBarcodeByInvoiceNumberRegardlessOfTime() {
         val (vm, db) = newVm()
         val left = "AB12345678" + "1130601" + "9876" + "00000064" + "00000064" +
