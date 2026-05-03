@@ -131,6 +131,12 @@ class ScannerViewModel @Inject constructor(
     private fun ingest(detected: DetectedBarcode) {
         val raw = detected.input.rawText
         if (eInvoiceParser.isEmptyRightQr(raw)) return
+        // CODE_39 has no built-in checksum and ML Kit happily emits partial reads
+        // when the slim 1D barcode drifts off-frame mid-decode. For this app the
+        // only meaningful CODE_39 is the Taiwan e-invoice 15-char form, so reject
+        // anything that doesn't pass that strict shape check.
+        if (detected.input.format == ScanDecoder.FORMAT_CODE_39 &&
+            eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null) return
         val key = dedupeKey(raw)
         if (key in pendingSeenRaws) return  // dedupe within batch
 
@@ -166,6 +172,9 @@ class ScannerViewModel @Inject constructor(
                 val barcodes = imageScanner.scan(uri)
                 if (barcodes.isNotEmpty()) {
                     barcodes.forEach { input ->
+                        if (input.format == ScanDecoder.FORMAT_CODE_39 &&
+                            eInvoiceParser.parseBarcodeInvoiceNumber(input.rawText) == null
+                        ) return@forEach
                         val scan = makeScanEntity(input, imageUri = storedUri)
                         scanRepo.insert(scan)
                         pendingSeenRaws += dedupeKey(scan.rawText)
