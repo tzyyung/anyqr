@@ -329,41 +329,36 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
-            // Zoom selector — discrete chips. Always visible so the user can
-            // adjust focus distance even while chip bar is up. Float above the
-            // chip bar (240dp from bottom) when chips visible; otherwise sit
-            // closer to the bottom edge but still well clear of the gesture
-            // nav bar / bottom tab.
-            run {
-                val zoomBottomPadding = if (chipsVisible) 240.dp else 96.dp
-                Surface(
-                    color = Color.Black.copy(alpha = 0.55f),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = zoomBottomPadding),
+            // Zoom selector — vertical chip column on the right edge so it's
+            // always reachable, doesn't conflict with the chip bar at bottom,
+            // and stays clear of gesture-nav / system tabs.
+            Surface(
+                color = Color.Black.copy(alpha = 0.55f),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 12.dp),
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    androidx.compose.foundation.layout.Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // Filter to ratios this camera actually supports — otherwise
-                        // 0.6x silently clamps to 1.0x and looks broken on phones
-                        // without an ultrawide back lens.
-                        val (min, max) = zoomRange ?: (0.6f to 99f)
-                        listOf(0.6f, 1.0f, 1.5f, 2.0f)
-                            .filter { it >= min - 0.05f && it <= max + 0.05f }
-                            .forEach { ratio ->
-                                ZoomChip(
-                                    label = if (ratio == 1.0f) "1x" else "${ratio}x",
-                                    selected = kotlin.math.abs(currentZoom - ratio) < 0.05f,
-                                    onClick = {
-                                        currentZoom = controller.setZoom(ratio)
-                                    },
-                                )
-                            }
-                    }
+                    // Filter to ratios this camera actually supports — otherwise
+                    // 0.6x silently clamps to 1.0x and looks broken on phones
+                    // without an ultrawide back lens.
+                    val (min, max) = zoomRange ?: (0.6f to 99f)
+                    listOf(2.0f, 1.5f, 1.0f, 0.6f)  // top → bottom: zoomed in → out
+                        .filter { it >= min - 0.05f && it <= max + 0.05f }
+                        .forEach { ratio ->
+                            ZoomChip(
+                                label = if (ratio == 1.0f) "1x" else "${ratio}x",
+                                selected = kotlin.math.abs(currentZoom - ratio) < 0.05f,
+                                onClick = {
+                                    currentZoom = controller.setZoom(ratio)
+                                },
+                            )
+                        }
                 }
             }
 
