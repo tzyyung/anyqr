@@ -158,6 +158,15 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
 
     var torchOn by remember { mutableStateOf(false) }
     var currentZoom by remember { mutableStateOf(1f) }
+    var zoomRange by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+    // Camera reports its zoom range only after it's bound; poll briefly until ready.
+    LaunchedEffect(hasPermission) {
+        if (!hasPermission) return@LaunchedEffect
+        repeat(20) {
+            controller.zoomRange()?.let { zoomRange = it; return@LaunchedEffect }
+            delay(200)
+        }
+    }
     // OCR mode forces 2x via the controller; reflect that in the chip selection
     // so the user sees a consistent state.
     LaunchedEffect(state.ocrMode) {
@@ -279,15 +288,21 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        listOf(0.6f, 1.0f, 1.5f, 2.0f).forEach { ratio ->
-                            ZoomChip(
-                                label = if (ratio == 1.0f) "1x" else "${ratio}x",
-                                selected = kotlin.math.abs(currentZoom - ratio) < 0.05f,
-                                onClick = {
-                                    currentZoom = controller.setZoom(ratio)
-                                },
-                            )
-                        }
+                        // Filter to ratios this camera actually supports — otherwise
+                        // 0.6x silently clamps to 1.0x and looks broken on phones
+                        // without an ultrawide back lens.
+                        val (min, max) = zoomRange ?: (0.6f to 99f)
+                        listOf(0.6f, 1.0f, 1.5f, 2.0f)
+                            .filter { it >= min - 0.05f && it <= max + 0.05f }
+                            .forEach { ratio ->
+                                ZoomChip(
+                                    label = if (ratio == 1.0f) "1x" else "${ratio}x",
+                                    selected = kotlin.math.abs(currentZoom - ratio) < 0.05f,
+                                    onClick = {
+                                        currentZoom = controller.setZoom(ratio)
+                                    },
+                                )
+                            }
                     }
                 }
             }

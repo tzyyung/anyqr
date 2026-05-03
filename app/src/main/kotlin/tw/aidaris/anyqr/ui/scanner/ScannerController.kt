@@ -87,6 +87,12 @@ class ScannerController(
         return target
     }
 
+    /** Camera-reported zoom range, or null if camera isn't bound yet. */
+    fun zoomRange(): Pair<Float, Float>? {
+        val zs = camera?.cameraInfo?.zoomState?.value ?: return null
+        return zs.minZoomRatio to zs.maxZoomRatio
+    }
+
     fun setTorch(enabled: Boolean) {
         runCatching { camera?.cameraControl?.enableTorch(enabled) }
     }
