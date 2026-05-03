@@ -266,6 +266,21 @@ class ScannerViewModel @Inject constructor(
             eInvoiceParser.parseBarcodeInvoiceNumber(raw) != null
     }
 
+    /** True for ML Kit 1D barcode formats (CODE_*, EAN_*, ITF, UPC_*, CODABAR). */
+    private fun isOneDBarcode(format: Int): Boolean = when (format) {
+        ScanDecoder.FORMAT_CODE_128,
+        ScanDecoder.FORMAT_CODE_39,
+        ScanDecoder.FORMAT_CODE_93,
+        ScanDecoder.FORMAT_CODABAR,
+        ScanDecoder.FORMAT_EAN_13,
+        ScanDecoder.FORMAT_EAN_8,
+        ScanDecoder.FORMAT_ITF,
+        ScanDecoder.FORMAT_UPC_A,
+        ScanDecoder.FORMAT_UPC_E,
+        -> true
+        else -> false
+    }
+
     private fun isRecentlyIngested(key: String): Boolean {
         val now = System.currentTimeMillis()
         val cutoff = now - crossBatchDedupeWindowMs
@@ -366,6 +381,15 @@ class ScannerViewModel @Inject constructor(
         // anything that doesn't pass that strict shape check.
         if (detected.input.format == ScanDecoder.FORMAT_CODE_39 &&
             eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null) return
+        // If the batch is already an e-invoice (left QR / valid invoice barcode
+        // present), reject any other 1D barcode that isn't the matching invoice
+        // CODE_39. Real receipts often carry unrelated 1D codes (店家內部單號,
+        // SKU, etc.) that ML Kit happily ingests alongside the invoice codes —
+        // those land as orphan 9-digit / 13-digit numbers in the batch.
+        if (isOneDBarcode(detected.input.format) &&
+            eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null &&
+            batchHasInvoiceAnchor()
+        ) return
         // Right QR carries items but no invoice number. Refuse if the batch
         // doesn't already have a number anchor (left QR or barcode) — otherwise
         // we'd commit an orphan "電子發票明細 with no number" row that can't be
