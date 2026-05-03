@@ -17,6 +17,9 @@ interface SellerDao {
     @Query("SELECT * FROM sellers WHERE taxId = :taxId")
     fun observeByTaxId(taxId: String): Flow<SellerEntity?>
 
+    @Query("SELECT * FROM sellers ORDER BY name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<SellerEntity>>
+
     @Query("DELETE FROM sellers WHERE taxId = :taxId")
     suspend fun delete(taxId: String)
 }

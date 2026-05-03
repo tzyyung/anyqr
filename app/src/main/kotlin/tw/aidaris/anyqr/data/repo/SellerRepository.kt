@@ -11,6 +11,7 @@ import javax.inject.Singleton
 class SellerRepository @Inject constructor(private val dao: SellerDao) {
     suspend fun byTaxId(taxId: String): SellerEntity? = dao.byTaxId(taxId)
     fun observeByTaxId(taxId: String): Flow<SellerEntity?> = dao.observeByTaxId(taxId)
+    fun observeAll(): Flow<List<SellerEntity>> = dao.observeAll()
     suspend fun rename(taxId: String, name: String) =
         dao.upsert(SellerEntity(taxId, name, Instant.now()))
     /** Save [name] only if no custom name is on file yet — protects user-entered names. */

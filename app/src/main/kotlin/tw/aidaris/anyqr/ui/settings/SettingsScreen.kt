@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenSellers: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -81,8 +82,13 @@ fun SettingsScreen(
             )
 
             OutlinedButton(
-                onClick = { showConfirm = true },
+                onClick = onOpenSellers,
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            ) { Text("店家管理") }
+
+            OutlinedButton(
+                onClick = { showConfirm = true },
+                modifier = Modifier.fillMaxWidth(),
             ) { Text("清除所有資料") }
         }
     }
