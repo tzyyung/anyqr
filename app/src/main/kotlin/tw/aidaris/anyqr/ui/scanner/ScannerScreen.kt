@@ -359,7 +359,10 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                         )
                         ComponentChip("左QR", ei.hasLeftQr)
-                        ComponentChip("右QR", ei.hasRightQr)
+                        ComponentChip(
+                            if (ei.rightQrIsEmpty) "右QR(空)" else "右QR",
+                            ei.hasRightQr,
+                        )
                         ComponentChip("條碼", ei.hasBarcode)
                     }
                 }

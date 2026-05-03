@@ -172,6 +172,10 @@ data class EInvoiceComponents(
     val hasLeftQr: Boolean,
     val hasRightQr: Boolean,
     val hasBarcode: Boolean,
+    /** True when right QR was detected but carries no items (POS uploaded
+     *  details to 財政部 server only — common with 7-11). Counts as scanned
+     *  for completeness purposes since the user has done all they can. */
+    val rightQrIsEmpty: Boolean = false,
 )
 
 data class PendingSellerLookup(val taxId: String, val triggeredAt: Long)
@@ -200,6 +204,12 @@ class ScannerViewModel @Inject constructor(
     /** Raw texts of every scan in the current pending batch — used to surface a
      *  URL-open prompt after tag is pressed. */
     private val pendingBatchRaws = mutableListOf<String>()
+
+    /** True if this batch has seen an empty right-QR (`**` with no items). 7-11
+     *  and similar POS print this — actual item data is uploaded to 財政部
+     *  server separately. We don't insert it into DB (no info to keep) but we
+     *  remember it so the component status panel can mark right QR as seen. */
+    private var sawEmptyRightInBatch: Boolean = false
 
 
     /** dedupeKey -> last ingest time (ms). Survives across batches so the camera
@@ -332,21 +342,40 @@ class ScannerViewModel @Inject constructor(
     private suspend fun recomputeCompleteness() {
         val ids = _state.value.pendingScanIds
         val scans = ids.mapNotNull { scanRepo.byId(it) }
-        val c = BatchCompletenessAnalyzer.analyze(scans)
+        var c = BatchCompletenessAnalyzer.analyze(scans)
         val wasComplete = _state.value.completeness.status == CompletenessStatus.COMPLETE
         // Per-component status for the e-invoice indicator panel. Show panel
         // only if the batch contains at least one e-invoice piece.
         val hasLeft = scans.any { eInvoiceParser.parseLeft(it.rawText) != null }
-        val hasRight = scans.any {
+        val hasRightWithItems = scans.any {
             it.rawText.startsWith("**") &&
                 eInvoiceParser.parseRightItems(it.rawText).isNotEmpty()
         }
+        val hasRight = hasRightWithItems || sawEmptyRightInBatch
         val hasBarcode = scans.any {
             eInvoiceParser.parseBarcodeInvoiceNumber(it.rawText) != null
         }
         val components = if (hasLeft || hasRight || hasBarcode)
-            EInvoiceComponents(hasLeft, hasRight, hasBarcode)
+            EInvoiceComponents(
+                hasLeftQr = hasLeft,
+                hasRightQr = hasRight,
+                hasBarcode = hasBarcode,
+                rightQrIsEmpty = !hasRightWithItems && sawEmptyRightInBatch,
+            )
         else null
+        // Override: if analyzer says PARTIAL only because no right QR but we
+        // saw an empty `**` (7-11 etc), upgrade to COMPLETE — the user has
+        // actually scanned everything that exists.
+        if (hasLeft && !hasRightWithItems && sawEmptyRightInBatch &&
+            c.status == CompletenessStatus.PARTIAL
+        ) {
+            c = c.copy(
+                status = CompletenessStatus.COMPLETE,
+                label = c.label.replace("· 建議掃右 QR", "(右 QR 為空)"),
+                progress = 1f,
+                suggestedTagName = "發票",
+            )
+        }
         _state.value = _state.value.copy(completeness = c, eInvoice = components)
         if (!wasComplete && c.status == CompletenessStatus.COMPLETE && scans.isNotEmpty()) {
             _state.value = _state.value.copy(completionPing = System.nanoTime())
@@ -423,7 +452,17 @@ class ScannerViewModel @Inject constructor(
     private fun ingest(detected: DetectedBarcode) {
         if (inCooldown()) return
         val raw = detected.input.rawText
-        if (eInvoiceParser.isEmptyRightQr(raw)) return
+        if (eInvoiceParser.isEmptyRightQr(raw)) {
+            // 7-11 / similar POS print a marker-only `**` right QR. We don't
+            // store it (no useful data) but flag it so the status panel still
+            // shows "✓ 右QR (空)" — otherwise users wonder why the right QR
+            // they clearly aimed at never registers.
+            if (!sawEmptyRightInBatch) {
+                sawEmptyRightInBatch = true
+                viewModelScope.launch { recomputeCompleteness() }
+            }
+            return
+        }
         // CODE_39 has no built-in checksum and ML Kit happily emits partial reads
         // when the slim 1D barcode drifts off-frame mid-decode. For this app the
         // only meaningful CODE_39 is the Taiwan e-invoice 15-char form, so reject
@@ -662,6 +701,7 @@ class ScannerViewModel @Inject constructor(
         val urlPrompt = if (via != "AUTO_SKIP_ON_LEAVE") firstUrlInBatch() else null
         pendingSeenRaws.clear()
         pendingBatchRaws.clear()
+        sawEmptyRightInBatch = false
         _state.value = _state.value.copy(
             pendingScanIds = emptyList(),
             pendingCount = 0,
@@ -712,6 +752,7 @@ class ScannerViewModel @Inject constructor(
         }
         pendingSeenRaws.clear()
         pendingBatchRaws.clear()
+        sawEmptyRightInBatch = false
         _state.value = _state.value.copy(
             pendingScanIds = emptyList(),
             pendingCount = 0,
