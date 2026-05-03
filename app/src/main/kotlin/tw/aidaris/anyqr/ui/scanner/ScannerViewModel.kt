@@ -86,12 +86,29 @@ class ScannerViewModel @Inject constructor(
      *  decodes to a slightly different string each frame) don't pile up. */
     private val pendingSeenRaws = mutableSetOf<String>()
 
+    /** dedupeKey -> last ingest time (ms). Survives across batches so the camera
+     *  doesn't keep re-saving whatever's still in front of it after cooldown.
+     *  Window-based GC keeps the map bounded. */
+    private val recentIngestedAt = mutableMapOf<String, Long>()
+    private val crossBatchDedupeWindowMs = 30_000L
+
     private fun dedupeKey(raw: String): String {
         eInvoiceParser.parseLeft(raw)?.let { return "left:${it.invoiceNumber}" }
         eInvoiceParser.parseBarcodeInvoiceNumber(raw)?.let { return "barcode:$it" }
         // Right QR doesn't carry an invoice number, but its content varies very
         // little once stable (just the trailing items). Keep raw as the key.
         return "raw:$raw"
+    }
+
+    private fun isRecentlyIngested(key: String): Boolean {
+        val now = System.currentTimeMillis()
+        val cutoff = now - crossBatchDedupeWindowMs
+        recentIngestedAt.entries.removeAll { it.value < cutoff }
+        return (recentIngestedAt[key] ?: 0L) > cutoff
+    }
+
+    private fun markIngested(key: String) {
+        recentIngestedAt[key] = System.currentTimeMillis()
     }
 
     /** Recompute completeness from the current pending scan ids. */
@@ -171,8 +188,10 @@ class ScannerViewModel @Inject constructor(
             eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null) return
         val key = dedupeKey(raw)
         if (key in pendingSeenRaws) return  // dedupe within batch
+        if (isRecentlyIngested(key)) return  // dedupe across recent batches
 
         pendingSeenRaws += key
+        markIngested(key)
         viewModelScope.launch {
             val scan = makeScanEntity(detected.input, imageUri = null)
             scanRepo.insert(scan)
@@ -207,9 +226,13 @@ class ScannerViewModel @Inject constructor(
                         if (input.format == ScanDecoder.FORMAT_CODE_39 &&
                             eInvoiceParser.parseBarcodeInvoiceNumber(input.rawText) == null
                         ) return@forEach
+                        val key = dedupeKey(input.rawText)
+                        if (key in pendingSeenRaws) return@forEach
+                        if (isRecentlyIngested(key)) return@forEach
                         val scan = makeScanEntity(input, imageUri = storedUri)
                         scanRepo.insert(scan)
-                        pendingSeenRaws += dedupeKey(scan.rawText)
+                        pendingSeenRaws += key
+                        markIngested(key)
                         _state.value = _state.value.copy(
                             pendingScanIds = _state.value.pendingScanIds + scan.id,
                             pendingCount = _state.value.pendingCount + 1,
@@ -226,7 +249,9 @@ class ScannerViewModel @Inject constructor(
                 invoiceNumbers.forEach { number ->
                     val key = "raw:$number"
                     if (key in pendingSeenRaws) return@forEach
+                    if (isRecentlyIngested(key)) return@forEach
                     pendingSeenRaws += key
+                    markIngested(key)
                     val scan = ScanEntity(
                         id = UUID.randomUUID(),
                         rawText = number,
@@ -323,8 +348,15 @@ class ScannerViewModel @Inject constructor(
 
         viewModelScope.launch {
             if (canIngestNew) {
-                val novel = matches.filter { "raw:${it.number}" !in pendingSeenRaws }
-                novel.forEach { pendingSeenRaws += "raw:${it.number}" }
+                val novel = matches.filter {
+                    val key = "raw:${it.number}"
+                    key !in pendingSeenRaws && !isRecentlyIngested(key)
+                }
+                novel.forEach {
+                    val key = "raw:${it.number}"
+                    pendingSeenRaws += key
+                    markIngested(key)
+                }
                 novel.forEach { match ->
                     val effectivePeriod = match.periodCode ?: framePeriodCode
                     val parsedJson = effectivePeriod?.let {
