@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tw.aidaris.anyqr.data.db.ScanEntity
 import tw.aidaris.anyqr.data.db.TagEntity
 import tw.aidaris.anyqr.data.decode.EInvoiceParser
+import java.text.NumberFormat
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -345,49 +346,36 @@ private fun InboxRowItem(
                 )
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
 
             val parser = remember { EInvoiceParser() }
-            val invoice = remember(scan.rawText) { parser.parseLeft(scan.rawText) }
-            val rightItems = remember(scan.rawText) {
-                if (scan.rawText.startsWith("**")) parser.parseRightItems(scan.rawText) else emptyList()
-            }
-            val isPaperInvoice = remember(scan.parsedData) {
-                scan.parsedData?.contains("\"kind\":\"paper\"") == true
-            }
-            val paperPeriodCode = remember(scan.parsedData) {
-                if (!isPaperInvoice) null
-                else Regex("""\"periodCode\":\"(\d{5})\"""")
-                    .find(scan.parsedData ?: "")?.groupValues?.get(1)
-            }
+            val display = remember(row, scan) { computeRowDisplay(row, parser) }
 
-            val totalItems = (invoice?.items.orEmpty() + row.mergedRightItems).map { it.name }
-            val primary = scan.note?.takeIf { it.isNotBlank() } ?: when {
-                invoice != null -> {
-                    val itemSuffix = if (totalItems.isNotEmpty()) "　${totalItems.joinToString("、").take(20)}" else ""
-                    "電子發票 ${invoice.invoiceNumber}　NT$ ${invoice.totalAmountNtd}$itemSuffix"
-                }
-                isPaperInvoice -> {
-                    val numberDashed = if (scan.rawText.length == 10)
-                        "${scan.rawText.substring(0, 2)}-${scan.rawText.substring(2)}"
-                    else scan.rawText
-                    val periodSuffix = paperPeriodCode?.let { "　${formatPeriod(it)}" } ?: ""
-                    "紙本發票 $numberDashed$periodSuffix"
-                }
-                rightItems.isNotEmpty() ->
-                    "電子發票明細：${rightItems.joinToString("、") { it.name }}"
-                else -> scan.rawText
-            }
-
-            Text(primary, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
-
-            if (scan.note != null && scan.note.isNotBlank()) {
+            Text(
+                display.headline,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            if (display.subtitle != null) {
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    scan.rawText.take(80),
+                    display.subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+            if (display.items != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    display.items,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }
@@ -443,6 +431,62 @@ private fun TagPill(tag: TagEntity) {
             )
         }
     }
+}
+
+private data class RowDisplay(
+    val headline: String,
+    val subtitle: String? = null,
+    val items: String? = null,
+)
+
+private val ntdFormatter: NumberFormat = NumberFormat.getIntegerInstance(Locale.TAIWAN)
+
+private fun computeRowDisplay(row: InboxRow, parser: EInvoiceParser): RowDisplay {
+    val scan = row.scan
+    if (!scan.note.isNullOrBlank()) {
+        return RowDisplay(
+            headline = scan.note,
+            subtitle = scan.rawText.take(80),
+        )
+    }
+    val invoice = parser.parseLeft(scan.rawText)
+    if (invoice != null) {
+        val total = "NT$ ${ntdFormatter.format(invoice.totalAmountNtd)}"
+        val date = invoice.isoDate.replace('-', '/')
+        val items = (invoice.items + row.mergedRightItems).distinctBy { it.name }
+        val itemLine = if (items.isNotEmpty()) {
+            val joined = items.joinToString("、") { it.name }
+            if (items.size > 3) "$joined  共 ${items.size} 項" else joined
+        } else null
+        return RowDisplay(
+            headline = "電子發票 ${invoice.invoiceNumber}",
+            subtitle = "$date  ·  $total",
+            items = itemLine,
+        )
+    }
+    if (scan.parsedData?.contains("\"kind\":\"paper\"") == true) {
+        val numberDashed = if (scan.rawText.length == 10)
+            "${scan.rawText.substring(0, 2)}-${scan.rawText.substring(2)}"
+        else scan.rawText
+        val periodCode = Regex("""\"periodCode\":\"(\d{5})\"""")
+            .find(scan.parsedData)?.groupValues?.get(1)
+        return RowDisplay(
+            headline = "紙本發票 $numberDashed",
+            subtitle = periodCode?.let { formatPeriod(it) } ?: "尚未選擇期別",
+        )
+    }
+    val rightItems = if (scan.rawText.startsWith("**")) parser.parseRightItems(scan.rawText) else emptyList()
+    if (rightItems.isNotEmpty()) {
+        return RowDisplay(
+            headline = "電子發票明細",
+            subtitle = rightItems.joinToString("、") { it.name },
+        )
+    }
+    val t = scan.rawText.trim()
+    if (t.startsWith("http://", true) || t.startsWith("https://", true)) {
+        return RowDisplay(headline = t)
+    }
+    return RowDisplay(headline = scan.rawText.take(120))
 }
 
 @Composable
