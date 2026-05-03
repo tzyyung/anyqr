@@ -267,15 +267,25 @@ class ScannerController(
                     android.util.Log.d(
                         "anyqr.decode",
                         "decoded ${barcodes.size}: " + barcodes.joinToString(",") {
-                            "fmt=${it.format} raw='${it.rawValue?.take(30)}'"
+                            "fmt=${it.format} raw='${it.rawValue?.take(30)}' bytes=${it.rawBytes?.size ?: 0}"
                         }
                     )
                 }
-                val candidates = barcodes.filter { !it.rawValue.isNullOrEmpty() }
+                // Some Taiwan e-invoice POS encode the right QR with 編碼方式=0
+                // (Big5) per 財政部 spec. ML Kit's default UTF-8 decode returns
+                // null rawValue for those. Fall back to Big5 on the raw bytes
+                // so we can still ingest. If both UTF-8 and Big5 fail, drop.
+                val candidates = barcodes.mapNotNull { b ->
+                    b.rawValue?.takeIf { it.isNotEmpty() }?.let { return@mapNotNull b to it }
+                    val raw = b.rawBytes ?: return@mapNotNull null
+                    if (raw.isEmpty()) return@mapNotNull null
+                    val text = runCatching { raw.toString(charset("Big5")) }.getOrNull()
+                    if (text.isNullOrEmpty()) null else b to text
+                }
                 if (candidates.isEmpty()) return@addOnSuccessListener
 
                 val pv = previewView
-                val results = candidates.map { b ->
+                val results = candidates.map { (b, text) ->
                     val viewBox = b.boundingBox?.let { box ->
                         if (pv == null || pv.width == 0 || pv.height == 0) null
                         else mapImageBoxToView(
@@ -290,7 +300,7 @@ class ScannerController(
                             viewH = pv.height,
                         )
                     }
-                    DetectedBarcode(b.toInput(), viewBox)
+                    DetectedBarcode(b.toInput(text), viewBox)
                 }
                 onBarcodes(results)
             }
@@ -340,7 +350,7 @@ internal fun mapImageBoxToView(
     )
 }
 
-internal fun Barcode.toInput(): BarcodeInput {
+internal fun Barcode.toInput(rawTextOverride: String? = null): BarcodeInput {
     val structured: BarcodeInput.Structured? = when (valueType) {
         Barcode.TYPE_URL -> url?.let { BarcodeInput.Structured.Url(it.url ?: "", it.title) }
         Barcode.TYPE_EMAIL -> email?.let {
@@ -363,7 +373,7 @@ internal fun Barcode.toInput(): BarcodeInput {
         else -> null
     }
     return BarcodeInput(
-        rawText = rawValue ?: "",
+        rawText = rawTextOverride ?: rawValue ?: "",
         format = format,
         valueType = valueType,
         structured = structured,
