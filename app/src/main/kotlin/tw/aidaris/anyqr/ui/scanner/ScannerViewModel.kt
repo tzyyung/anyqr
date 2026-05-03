@@ -197,10 +197,10 @@ class ScannerViewModel @Inject constructor(
         if (detected.input.format == ScanDecoder.FORMAT_CODE_39 &&
             eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null) return
         val key = dedupeKey(raw)
-        if (key in pendingSeenRaws) {
-            _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
-            return  // dedupe within batch
-        }
+        // Within-batch dedupe is silent — the camera is still pointed at the same
+        // code we just ingested, so notifying every frame is just noise. Only
+        // cross-batch recency triggers the "已掃過此 code" hint.
+        if (key in pendingSeenRaws) return
         if (isRecentlyIngested(key)) {
             _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
             return  // dedupe across recent batches
