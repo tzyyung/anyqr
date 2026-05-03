@@ -241,6 +241,42 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
+            // Persistent scanning frame — square reticle in the center of the
+            // viewfinder. Red/orange when idle (camera processing but nothing
+            // decoded), green when a recent scan landed (lastBoxes non-empty).
+            // Gives the user a visual confirmation that the camera is alive.
+            run {
+                val recentScan = state.lastBoxes.isNotEmpty()
+                val frameColor = if (recentScan) Color(0xFF00E676) else Color(0xFFFF6F00)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val side = kotlin.math.min(size.width, size.height) * 0.65f
+                    val left = (size.width - side) / 2f
+                    val top = (size.height - side) / 2f
+                    val cornerLen = side * 0.12f
+                    val stroke = 6f
+                    // Draw 4 L-shaped corners instead of full rectangle so it
+                    // doesn't visually compete with the codes inside.
+                    fun drawCorner(x: Float, y: Float, dx: Int, dy: Int) {
+                        drawLine(
+                            frameColor,
+                            Offset(x, y),
+                            Offset(x + cornerLen * dx, y),
+                            stroke,
+                        )
+                        drawLine(
+                            frameColor,
+                            Offset(x, y),
+                            Offset(x, y + cornerLen * dy),
+                            stroke,
+                        )
+                    }
+                    drawCorner(left, top, +1, +1)
+                    drawCorner(left + side, top, -1, +1)
+                    drawCorner(left, top + side, +1, -1)
+                    drawCorner(left + side, top + side, -1, -1)
+                }
+            }
+
             // Bounding boxes on every recently-scanned code (so left + right QR
             // detected in the same frame each get their own box).
             if (state.lastBoxes.isNotEmpty()) {
