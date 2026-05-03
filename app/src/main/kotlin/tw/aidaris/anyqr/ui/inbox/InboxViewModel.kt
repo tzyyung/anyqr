@@ -325,7 +325,13 @@ class InboxViewModel @Inject constructor(
                     today.minusDays(1) -> "昨天"
                     else -> "%d/%d".format(day.monthValue, day.dayOfMonth)
                 }
-                DateSection(label, items)
+                // Within each day, pinned receipts float above non-pinned;
+                // both groups stay in createdAt-desc order.
+                val sortedItems = items.sortedWith(
+                    compareByDescending<InboxRow> { it.scan.pinned }
+                        .thenByDescending { it.scan.createdAt },
+                )
+                DateSection(label, sortedItems)
             }
     }
 
