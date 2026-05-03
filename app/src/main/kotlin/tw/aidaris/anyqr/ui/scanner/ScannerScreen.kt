@@ -329,16 +329,19 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                 }
             }
 
-            // Zoom selector — discrete chips. Hidden while chip bar is up to
-            // declutter the tag picker. Lifted well above the bottom edge so the
-            // Android gesture nav bar / bottom tab can't swallow the touches.
-            if (!chipsVisible) {
+            // Zoom selector — discrete chips. Always visible so the user can
+            // adjust focus distance even while chip bar is up. Float above the
+            // chip bar (240dp from bottom) when chips visible; otherwise sit
+            // closer to the bottom edge but still well clear of the gesture
+            // nav bar / bottom tab.
+            run {
+                val zoomBottomPadding = if (chipsVisible) 240.dp else 96.dp
                 Surface(
                     color = Color.Black.copy(alpha = 0.55f),
                     shape = CircleShape,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 96.dp),
+                        .padding(bottom = zoomBottomPadding),
                 ) {
                     androidx.compose.foundation.layout.Row(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
@@ -488,11 +491,14 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
 
             // Right QR scanned without an invoice-number anchor in the batch —
             // one-shot orange toast prompting user to scan the number side first.
+            // Offset 48dp below the duplicate notice so they don't overlap if
+            // both fire close together.
             if (anchorNoticeVisible) {
+                val topOffset = if (duplicateNoticeVisible) 144.dp else 96.dp
                 Surface(
                     color = Color(0xFFE65100).copy(alpha = 0.95f),
                     contentColor = Color.White,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 96.dp),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = topOffset),
                 ) {
                     Text(
                         "請先掃發票號碼那一面（左 QR 或下方條碼）",

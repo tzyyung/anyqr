@@ -371,9 +371,21 @@ class ScannerViewModel @Inject constructor(
         // we'd commit an orphan "電子發票明細 with no number" row that can't be
         // deduped against future scans of the same receipt or sent for lottery
         // check. User must scan the number side first.
+        //
+        // Subtle case: if this exact right QR rawText is already in the DB (it
+        // was committed as part of a prior batch with a left QR), prefer the
+        // "已掃過" hint over the "scan number side first" hint — otherwise the
+        // user sees an unhelpful prompt asking them to do something we already
+        // have data for.
         val isRightQr = raw.startsWith("**") && eInvoiceParser.parseRightItems(raw).isNotEmpty()
         if (isRightQr && !batchHasInvoiceAnchor()) {
-            _state.value = _state.value.copy(needsInvoiceAnchorAt = System.nanoTime())
+            viewModelScope.launch {
+                if (scanRepo.existsByRawText(raw)) {
+                    _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
+                } else {
+                    _state.value = _state.value.copy(needsInvoiceAnchorAt = System.nanoTime())
+                }
+            }
             return
         }
         val key = dedupeKey(raw)

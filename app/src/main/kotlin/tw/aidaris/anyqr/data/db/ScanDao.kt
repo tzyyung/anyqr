@@ -83,4 +83,10 @@ interface ScanDao {
            )"""
     )
     suspend fun existsLeftQrByInvoiceNumber(invoice10: String): Boolean
+
+    /** True iff any prior scan has this exact rawText. Used for right-QR dedupe
+     *  (right QRs carry no invoice number so the LIKE-based query above can't
+     *  catch them). */
+    @Query("SELECT EXISTS(SELECT 1 FROM scans WHERE rawText = :raw)")
+    suspend fun existsByRawText(raw: String): Boolean
 }

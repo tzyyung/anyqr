@@ -53,6 +53,10 @@ class ScanRepository @Inject constructor(
     suspend fun existsLeftQrByInvoiceNumber(invoice10: String): Boolean =
         scanDao.existsLeftQrByInvoiceNumber(invoice10)
 
+    /** True iff any prior scan has this exact rawText (used for right-QR dedupe). */
+    suspend fun existsByRawText(raw: String): Boolean =
+        scanDao.existsByRawText(raw)
+
     /**
      * Apply a sessionId to all [scanIds] and (optionally) tag them all with [tagId].
      * Used when the user finishes a batch by tapping a chip or 略過.
