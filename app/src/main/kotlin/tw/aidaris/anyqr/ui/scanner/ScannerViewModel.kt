@@ -74,8 +74,19 @@ class ScannerViewModel @Inject constructor(
     private val _state = MutableStateFlow(ScannerUiState())
     val state: StateFlow<ScannerUiState> = _state.asStateFlow()
 
-    /** Raw texts already in the current pending batch — dedupe per batch. */
+    /** Dedupe keys already seen in the current pending batch.
+     *  E-invoice scans (left QR / barcode / right QR) all map to a stable
+     *  identity-based key so misreads of the slim 1D barcode (which sometimes
+     *  decodes to a slightly different string each frame) don't pile up. */
     private val pendingSeenRaws = mutableSetOf<String>()
+
+    private fun dedupeKey(raw: String): String {
+        eInvoiceParser.parseLeft(raw)?.let { return "left:${it.invoiceNumber}" }
+        eInvoiceParser.parseBarcodeInvoiceNumber(raw)?.let { return "barcode:$it" }
+        // Right QR doesn't carry an invoice number, but its content varies very
+        // little once stable (just the trailing items). Keep raw as the key.
+        return "raw:$raw"
+    }
 
     /** Recompute completeness from the current pending scan ids. */
     private suspend fun recomputeCompleteness() {
@@ -120,9 +131,10 @@ class ScannerViewModel @Inject constructor(
     private fun ingest(detected: DetectedBarcode) {
         val raw = detected.input.rawText
         if (eInvoiceParser.isEmptyRightQr(raw)) return
-        if (raw in pendingSeenRaws) return  // dedupe within batch
+        val key = dedupeKey(raw)
+        if (key in pendingSeenRaws) return  // dedupe within batch
 
-        pendingSeenRaws += raw
+        pendingSeenRaws += key
         viewModelScope.launch {
             val scan = makeScanEntity(detected.input, imageUri = null)
             scanRepo.insert(scan)
@@ -156,7 +168,7 @@ class ScannerViewModel @Inject constructor(
                     barcodes.forEach { input ->
                         val scan = makeScanEntity(input, imageUri = storedUri)
                         scanRepo.insert(scan)
-                        pendingSeenRaws += scan.rawText
+                        pendingSeenRaws += dedupeKey(scan.rawText)
                         _state.value = _state.value.copy(
                             pendingScanIds = _state.value.pendingScanIds + scan.id,
                             pendingCount = _state.value.pendingCount + 1,
@@ -171,8 +183,9 @@ class ScannerViewModel @Inject constructor(
                 // No QR / barcode in this image — try OCR for paper invoice numbers.
                 val invoiceNumbers = invoiceOcr.extractInvoiceNumbers(uri)
                 invoiceNumbers.forEach { number ->
-                    if (number in pendingSeenRaws) return@forEach
-                    pendingSeenRaws += number
+                    val key = "raw:$number"
+                    if (key in pendingSeenRaws) return@forEach
+                    pendingSeenRaws += key
                     val scan = ScanEntity(
                         id = UUID.randomUUID(),
                         rawText = number,
@@ -266,8 +279,8 @@ class ScannerViewModel @Inject constructor(
 
         viewModelScope.launch {
             if (canIngestNew) {
-                val novel = matches.filter { it.number !in pendingSeenRaws }
-                novel.forEach { pendingSeenRaws += it.number }
+                val novel = matches.filter { "raw:${it.number}" !in pendingSeenRaws }
+                novel.forEach { pendingSeenRaws += "raw:${it.number}" }
                 novel.forEach { match ->
                     val effectivePeriod = match.periodCode ?: framePeriodCode
                     val parsedJson = effectivePeriod?.let {
