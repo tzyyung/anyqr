@@ -56,13 +56,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import androidx.compose.ui.platform.LocalView
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.view.HapticFeedbackConstants
 
 @Composable
 fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
@@ -95,11 +93,27 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
     }
     val hapticOn by viewModel.hapticOnComplete.collectAsStateWithLifecycle()
     val soundOn by viewModel.soundOnComplete.collectAsStateWithLifecycle()
-    val view = LocalView.current
     LaunchedEffect(state.completionPing) {
         if (state.completionPing == 0L) return@LaunchedEffect
         if (hapticOn) {
-            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            // performHapticFeedback is silent on devices that disable Touch Sounds
+            // / Tactile Feedback in system settings — go through the Vibrator API
+            // directly so the user's app-level setting actually means something.
+            runCatching {
+                val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val mgr = ctx.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE)
+                        as VibratorManager
+                    mgr.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    ctx.getSystemService(android.content.Context.VIBRATOR_SERVICE) as Vibrator
+                }
+                if (vibrator.hasVibrator()) {
+                    vibrator.vibrate(
+                        VibrationEffect.createOneShot(80L, VibrationEffect.DEFAULT_AMPLITUDE)
+                    )
+                }
+            }
         }
         if (soundOn) {
             runCatching {
