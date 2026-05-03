@@ -15,7 +15,11 @@ import tw.aidaris.anyqr.data.prefs.SettingsStore
 import tw.aidaris.anyqr.data.repo.TagRepository
 import javax.inject.Inject
 
-data class SettingsUiState(val defaultDuplicateWindowSeconds: Int = 300)
+data class SettingsUiState(
+    val defaultDuplicateWindowSeconds: Int = 300,
+    val hapticOnComplete: Boolean = false,
+    val soundOnComplete: Boolean = false,
+)
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -24,12 +28,22 @@ class SettingsViewModel @Inject constructor(
     private val tagRepo: TagRepository,
 ) : ViewModel() {
 
-    val state: StateFlow<SettingsUiState> = store.defaultDuplicateWindowSeconds
-        .map { SettingsUiState(it) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
+    val state: StateFlow<SettingsUiState> = kotlinx.coroutines.flow.combine(
+        store.defaultDuplicateWindowSeconds,
+        store.hapticOnCompleteFlow,
+        store.soundOnCompleteFlow,
+    ) { dup, haptic, sound ->
+        SettingsUiState(dup, haptic, sound)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun setDefaultDupWindow(seconds: Int) =
         viewModelScope.launch { store.setDefaultDuplicateWindowSeconds(seconds) }
+
+    fun setHaptic(enabled: Boolean) =
+        viewModelScope.launch { store.setHapticOnComplete(enabled) }
+
+    fun setSound(enabled: Boolean) =
+        viewModelScope.launch { store.setSoundOnComplete(enabled) }
 
     fun clearAllData(onDone: () -> Unit) = viewModelScope.launch {
         withContext(Dispatchers.IO) {

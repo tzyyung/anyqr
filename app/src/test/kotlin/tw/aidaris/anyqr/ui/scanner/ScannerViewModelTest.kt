@@ -3,6 +3,7 @@ package tw.aidaris.anyqr.ui.scanner
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,7 +45,12 @@ class ScannerViewModelTest {
             tagRepo = tagRepo,
             imageStore = mockk(relaxed = true),
             imageScanner = mockk(relaxed = true),
+            invoiceOcr = mockk(relaxed = true),
             eInvoiceParser = EInvoiceParser(),
+            settings = mockk(relaxed = true) {
+                every { hapticOnCompleteFlow } returns kotlinx.coroutines.flow.flowOf(false)
+                every { soundOnCompleteFlow } returns kotlinx.coroutines.flow.flowOf(false)
+            },
         )
         return Triple(vm, scanRepo, db)
     }

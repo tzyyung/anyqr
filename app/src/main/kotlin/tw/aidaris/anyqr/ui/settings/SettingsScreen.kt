@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +60,19 @@ fun SettingsScreen(
                 onSelect = viewModel::setDefaultDupWindow,
             )
 
+            androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+            Text("資料完整時的回饋", style = MaterialTheme.typography.titleSmall)
+            ToggleRow(
+                label = "完成時振動",
+                checked = state.hapticOnComplete,
+                onChange = viewModel::setHaptic,
+            )
+            ToggleRow(
+                label = "完成時播放提示音",
+                checked = state.soundOnComplete,
+                onChange = viewModel::setSound,
+            )
+
             OutlinedButton(
                 onClick = { showConfirm = true },
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
@@ -79,6 +94,17 @@ fun SettingsScreen(
                 TextButton(onClick = { showConfirm = false }) { Text("取消") }
             },
         )
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text(label, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

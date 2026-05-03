@@ -45,6 +45,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalView
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.view.HapticFeedbackConstants
 
 @Composable
 fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
@@ -74,6 +81,21 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             onBarcodes = viewModel::onBarcodes,
             onPaperInvoices = viewModel::onPaperInvoicesFromOcr,
         )
+    }
+    val hapticOn by viewModel.hapticOnComplete.collectAsStateWithLifecycle()
+    val soundOn by viewModel.soundOnComplete.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    LaunchedEffect(state.completionPing) {
+        if (state.completionPing == 0L) return@LaunchedEffect
+        if (hapticOn) {
+            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        }
+        if (soundOn) {
+            runCatching {
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                RingtoneManager.getRingtone(ctx, uri)?.play()
+            }
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -266,13 +288,25 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
 
             // Mid-bottom indicator while accumulating (chips hidden)
             if (state.accumulating && state.pendingCount > 0) {
+                val c = state.completeness
+                val bg = when (c.status) {
+                    CompletenessStatus.COMPLETE -> Color(0xFF2E7D32)
+                    CompletenessStatus.PARTIAL -> Color(0xFFFF6F00)
+                    else -> Color(0xFF1B5E20)
+                }
+                val text = when {
+                    c.status == CompletenessStatus.COMPLETE && c.label.isNotEmpty() ->
+                        "${c.label}（已 ${state.pendingCount} 筆）"
+                    c.label.isNotEmpty() -> c.label
+                    else -> "累積中：${state.pendingCount} 筆 — 掃下一個"
+                }
                 Surface(
-                    color = Color(0xFF1B5E20).copy(alpha = 0.9f),
+                    color = bg.copy(alpha = 0.9f),
                     contentColor = Color.White,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
                 ) {
                     Text(
-                        "累積中：${state.pendingCount} 筆 — 掃下一個",
+                        text,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
@@ -292,6 +326,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                     onSkip = viewModel::skipBatch,
                     onContinueAccumulating = viewModel::continueAccumulating,
                     modifier = Modifier.align(Alignment.BottomCenter),
+                    suggestedTagName = state.completeness.suggestedTagName,
                 )
             }
 

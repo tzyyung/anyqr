@@ -37,6 +37,7 @@ fun TagPickerBar(
     onSkip: () -> Unit,
     onContinueAccumulating: () -> Unit,
     modifier: Modifier = Modifier,
+    suggestedTagName: String? = null,
 ) {
     Surface(
         color = Color.Black.copy(alpha = 0.85f),
@@ -55,19 +56,27 @@ fun TagPickerBar(
             // Tag chips row
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(tags, key = { it.id }) { t ->
+                    val isSuggested = t.name == suggestedTagName
                     AssistChip(
                         onClick = { onPick(t.id) },
                         label = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(10.dp).background(Color(t.color), CircleShape))
                                 Spacer(Modifier.width(6.dp))
-                                Text(t.name)
+                                if (isSuggested) {
+                                    Text("✓ ${t.name}")
+                                } else {
+                                    Text(t.name)
+                                }
                             }
                         },
                         colors = AssistChipDefaults.assistChipColors(
-                            containerColor = Color.White.copy(alpha = 0.95f),
+                            containerColor = if (isSuggested) Color(0xFFC8E6C9) else Color.White.copy(alpha = 0.95f),
                             labelColor = Color.Black,
                         ),
+                        border = if (isSuggested) {
+                            androidx.compose.foundation.BorderStroke(2.dp, Color(0xFF2E7D32))
+                        } else null,
                     )
                 }
             }

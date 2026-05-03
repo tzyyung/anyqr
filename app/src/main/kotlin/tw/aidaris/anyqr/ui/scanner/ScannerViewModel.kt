@@ -5,8 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import tw.aidaris.anyqr.data.db.ScanEntity
 import tw.aidaris.anyqr.data.db.TagEntity
@@ -18,6 +20,7 @@ import tw.aidaris.anyqr.data.decode.ParsedType
 import tw.aidaris.anyqr.data.decode.ScanFormat
 import tw.aidaris.anyqr.data.decode.ScanDecoder
 import tw.aidaris.anyqr.data.files.ScanImageStore
+import tw.aidaris.anyqr.data.prefs.SettingsStore
 import tw.aidaris.anyqr.data.repo.ScanRepository
 import tw.aidaris.anyqr.data.repo.TagRepository
 import java.time.Instant
@@ -49,6 +52,11 @@ data class ScannerUiState(
     val ocrBatchNumber: String? = null,
     /** Period code (e.g. "11406") captured in this OCR batch. */
     val ocrBatchPeriodCode: String? = null,
+    /** Computed completeness of the current pending batch — drives banner + chip highlight. */
+    val completeness: BatchCompleteness = BatchCompleteness(CompletenessStatus.EMPTY, ""),
+    /** nanoTime stamp emitted every time completeness flips to COMPLETE.
+     *  Screen reads this as a one-shot trigger for haptic / sound feedback. */
+    val completionPing: Long = 0L,
 )
 
 @HiltViewModel
@@ -60,6 +68,7 @@ class ScannerViewModel @Inject constructor(
     private val imageScanner: ImageScanner,
     private val invoiceOcr: InvoiceOcrService,
     private val eInvoiceParser: EInvoiceParser,
+    private val settings: SettingsStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ScannerUiState())
@@ -67,6 +76,27 @@ class ScannerViewModel @Inject constructor(
 
     /** Raw texts already in the current pending batch — dedupe per batch. */
     private val pendingSeenRaws = mutableSetOf<String>()
+
+    /** Recompute completeness from the current pending scan ids. */
+    private suspend fun recomputeCompleteness() {
+        val ids = _state.value.pendingScanIds
+        val scans = ids.mapNotNull { scanRepo.byId(it) }
+        val c = BatchCompletenessAnalyzer.analyze(scans)
+        val wasComplete = _state.value.completeness.status == CompletenessStatus.COMPLETE
+        _state.value = _state.value.copy(completeness = c)
+        if (!wasComplete && c.status == CompletenessStatus.COMPLETE && scans.isNotEmpty()) {
+            _state.value = _state.value.copy(completionPing = System.nanoTime())
+        }
+    }
+
+    val hapticOnComplete: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        settings.hapticOnCompleteFlow.stateIn(
+            viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false,
+        )
+    val soundOnComplete: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        settings.soundOnCompleteFlow.stateIn(
+            viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false,
+        )
 
     init {
         viewModelScope.launch {
@@ -111,6 +141,7 @@ class ScannerViewModel @Inject constructor(
                 lastBoxValid = viewBox != null,
                 todayCount = _state.value.todayCount + 1,
             )
+            recomputeCompleteness()
         }
     }
 
@@ -195,6 +226,7 @@ class ScannerViewModel @Inject constructor(
             accumulating = false,
             ocrBatchNumber = null,
             ocrBatchPeriodCode = null,
+            completeness = BatchCompleteness(CompletenessStatus.EMPTY, ""),
         )
     }
 
@@ -293,6 +325,7 @@ class ScannerViewModel @Inject constructor(
                     }
                 }
             }
+            recomputeCompleteness()
         }
     }
 

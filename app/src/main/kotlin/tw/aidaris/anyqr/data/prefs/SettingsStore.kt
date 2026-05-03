@@ -19,6 +19,8 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
     private val activeTagKey = stringPreferencesKey("active_tag_id")
     private val defaultDupSecondsKey = intPreferencesKey("default_duplicate_window_seconds")
     private val seededKey = stringPreferencesKey("seeded_v1")
+    private val hapticKey = stringPreferencesKey("haptic_on_complete")
+    private val soundKey = stringPreferencesKey("sound_on_complete")
 
     val activeTagId: Flow<UUID?> =
         ctx.dataStore.data.map { it[activeTagKey]?.let(UUID::fromString) }
@@ -28,6 +30,20 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
 
     val isSeededFlow: Flow<Boolean> =
         ctx.dataStore.data.map { it[seededKey] == "1" }
+
+    val hapticOnCompleteFlow: Flow<Boolean> =
+        ctx.dataStore.data.map { it[hapticKey] == "1" }
+
+    val soundOnCompleteFlow: Flow<Boolean> =
+        ctx.dataStore.data.map { it[soundKey] == "1" }
+
+    suspend fun setHapticOnComplete(enabled: Boolean) {
+        ctx.dataStore.edit { it[hapticKey] = if (enabled) "1" else "0" }
+    }
+
+    suspend fun setSoundOnComplete(enabled: Boolean) {
+        ctx.dataStore.edit { it[soundKey] = if (enabled) "1" else "0" }
+    }
 
     suspend fun setActiveTag(id: UUID?) {
         ctx.dataStore.edit { p ->
