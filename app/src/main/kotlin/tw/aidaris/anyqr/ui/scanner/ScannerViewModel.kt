@@ -7,6 +7,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -445,7 +447,20 @@ class ScannerViewModel @Inject constructor(
         detected.forEach { ingest(it) }
     }
 
+    /** Serializes ingest path so two scans (e.g. left QR + right QR in same
+     *  frame) don't interleave their suspending DB checks. Without this, a
+     *  right QR could see a still-pending left QR's optimistic anchor, slip
+     *  through the anchor gate, and end up alone in pending after the left
+     *  QR's DB dedupe rejects it. */
+    private val ingestMutex = Mutex()
+
     private fun ingest(detected: DetectedBarcode) {
+        viewModelScope.launch {
+            ingestMutex.withLock { ingestSerial(detected) }
+        }
+    }
+
+    private suspend fun ingestSerial(detected: DetectedBarcode) {
         if (inCooldown()) return
         val raw = detected.input.rawText
         if (eInvoiceParser.isEmptyRightQr(raw)) {
@@ -455,109 +470,78 @@ class ScannerViewModel @Inject constructor(
             // they clearly aimed at never registers.
             if (!sawEmptyRightInBatch) {
                 sawEmptyRightInBatch = true
-                viewModelScope.launch { recomputeCompleteness() }
+                recomputeCompleteness()
             }
             return
         }
-        // CODE_39: drop entirely. The 15-char Taiwan e-invoice form is the only
-        // meaningful CODE_39 in practice but it carries no info beyond the
-        // invoice number we already get from the left QR — and CODE_39 is a
-        // pain to decode on real receipts (slim bars, low pixel density).
-        // Skip silently rather than nag the user about scanning it.
+        // CODE_39: drop entirely.
         if (detected.input.format == ScanDecoder.FORMAT_CODE_39) return
-        // Format-specific length / shape sanity for other 1D barcodes — drop
-        // obvious partial reads (e.g. 9-digit half of an EAN-13).
+        // Format-specific length / shape sanity for other 1D barcodes.
         if (isOneDBarcode(detected.input.format) &&
             !isValidOneDRead(detected.input.format, raw)) return
-        // If the batch is already an e-invoice (left QR / valid invoice barcode
-        // present), reject any other 1D barcode that isn't the matching invoice
-        // CODE_39. Real receipts often carry unrelated 1D codes (店家內部單號,
-        // SKU, etc.) that ML Kit happily ingests alongside the invoice codes.
+        // Reject stray 1D when batch is e-invoice.
         if (isOneDBarcode(detected.input.format) &&
             eInvoiceParser.parseBarcodeInvoiceNumber(raw) == null &&
             batchHasInvoiceAnchor()
         ) return
-        // Right QR carries items but no invoice number. Refuse if the batch
-        // doesn't already have a number anchor (left QR or barcode) — otherwise
-        // we'd commit an orphan "電子發票明細 with no number" row that can't be
-        // deduped against future scans of the same receipt or sent for lottery
-        // check. User must scan the number side first.
-        //
-        // Subtle case: if this exact right QR rawText is already in the DB (it
-        // was committed as part of a prior batch with a left QR), prefer the
-        // "已掃過" hint over the "scan number side first" hint — otherwise the
-        // user sees an unhelpful prompt asking them to do something we already
-        // have data for.
+        // Right QR without anchor: reject. existsByRawText decides whether
+        // it's a "已掃過" or "請先掃號碼面" message.
         val isRightQr = raw.startsWith("**") && eInvoiceParser.parseRightItems(raw).isNotEmpty()
         if (isRightQr && !batchHasInvoiceAnchor()) {
-            viewModelScope.launch {
-                if (scanRepo.existsByRawText(raw)) {
-                    _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
-                } else {
-                    _state.value = _state.value.copy(needsInvoiceAnchorAt = System.nanoTime())
-                }
+            if (scanRepo.existsByRawText(raw)) {
+                _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
+            } else {
+                _state.value = _state.value.copy(needsInvoiceAnchorAt = System.nanoTime())
             }
             return
         }
         val key = dedupeKey(raw)
-        // Within-batch dedupe is silent — the camera is still pointed at the same
-        // code we just ingested, so notifying every frame is just noise. Only
-        // cross-batch recency triggers the "已掃過此 code" hint.
         if (key in pendingSeenRaws) return
         if (isRecentlyIngested(key)) {
             _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
-            return  // dedupe across recent batches
+            return
         }
 
+        // For e-invoice scans, check DB for any prior scan of the same invoice
+        // number BEFORE optimistic insert into pendingBatchRaws. Otherwise a
+        // concurrent right-QR ingest would see the optimistic anchor.
+        val invoice10 = invoice10FromKey(key)
+        val isLeftQr = key.startsWith("left:")
+        val shouldDedupe = invoice10 != null && when {
+            !scanRepo.existsByInvoiceNumber(invoice10) -> false
+            isLeftQr && !scanRepo.existsLeftQrByInvoiceNumber(invoice10) -> false
+            else -> true
+        }
+        if (shouldDedupe) {
+            _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
+            return
+        }
+
+        // All checks passed — commit to insert path.
         pendingSeenRaws += key
         pendingBatchRaws += raw
         markIngested(key)
-        viewModelScope.launch {
-            // For e-invoice scans (left QR / barcode), check DB for any prior
-            // scan of the same invoice number — covers the case where the
-            // VM-local 30s recency map has been wiped (app cold start, switched
-            // tabs, etc.) but the user has saved this invoice some time ago.
-            //
-            // Exception: if the new scan is a left QR (richer data) and DB only
-            // has a barcode-stub for this invoice, let it through. The cross-
-            // session inbox merge will fold them into one row with the left QR
-            // as primary — user gets the full info upgrade.
-            val invoice10 = invoice10FromKey(key)
-            val isLeftQr = key.startsWith("left:")
-            val shouldDedupe = invoice10 != null && when {
-                !scanRepo.existsByInvoiceNumber(invoice10) -> false
-                // Allow left QR to upgrade existing barcode-only entries.
-                isLeftQr && !scanRepo.existsLeftQrByInvoiceNumber(invoice10) -> false
-                else -> true
-            }
-            if (shouldDedupe) {
-                pendingSeenRaws -= key
-                pendingBatchRaws.remove(raw)
-                _state.value = _state.value.copy(duplicateNoticeAt = System.nanoTime())
-                return@launch
-            }
-            val scan = makeScanEntity(detected.input, imageUri = null)
-            scanRepo.insert(scan)
-            val flashAt = System.nanoTime()
-            val viewBox = detected.viewBox
-            val newBoxes = if (viewBox != null) {
-                _state.value.lastBoxes + ScanBox(
-                    viewBox.left, viewBox.top, viewBox.right, viewBox.bottom,
-                    label = typeLabel(detected.input),
-                )
-            } else _state.value.lastBoxes
-            _state.value = _state.value.copy(
-                pendingScanIds = _state.value.pendingScanIds + scan.id,
-                pendingCount = _state.value.pendingCount + 1,
-                accumulating = false,            // any new scan re-blocks until user responds
-                lastRawText = raw,
-                lastFlashAt = flashAt,
-                lastBoxes = newBoxes,
-                todayCount = _state.value.todayCount + 1,
+        val scan = makeScanEntity(detected.input, imageUri = null)
+        scanRepo.insert(scan)
+        val flashAt = System.nanoTime()
+        val viewBox = detected.viewBox
+        val newBoxes = if (viewBox != null) {
+            _state.value.lastBoxes + ScanBox(
+                viewBox.left, viewBox.top, viewBox.right, viewBox.bottom,
+                label = typeLabel(detected.input),
             )
-            recomputeCompleteness()
-            maybeTriggerSellerLookup(raw)
-        }
+        } else _state.value.lastBoxes
+        _state.value = _state.value.copy(
+            pendingScanIds = _state.value.pendingScanIds + scan.id,
+            pendingCount = _state.value.pendingCount + 1,
+            accumulating = false,
+            lastRawText = raw,
+            lastFlashAt = flashAt,
+            lastBoxes = newBoxes,
+            todayCount = _state.value.todayCount + 1,
+        )
+        recomputeCompleteness()
+        maybeTriggerSellerLookup(raw)
     }
 
     /** If [raw] is an e-invoice left QR with a seller we don't have a name for yet,
