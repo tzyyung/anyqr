@@ -82,6 +82,18 @@ class EInvoiceParserTest {
     }
 
     @Test
+    fun parsesRightItemsWithLeadingColon() {
+        // Real receipts sometimes emit "**:" (extra empty leading field) before items.
+        // Without dropWhile-blank the 3-field chunking misaligns and names land in
+        // the qty slot — observed on a 50嵐 receipt (飲料二:1:65).
+        val items = parser.parseRightItems("**:飲料二:1:65")
+        assertThat(items).hasSize(1)
+        assertThat(items[0].name).isEqualTo("飲料二")
+        assertThat(items[0].quantity).isEqualTo("1")
+        assertThat(items[0].unitPrice).isEqualTo("65")
+    }
+
+    @Test
     fun parseBarcode_recognisesValid15CharCode() {
         assertThat(parser.parseBarcodeInvoiceNumber("11502AB12345678")).isEqualTo("AB-12345678")
         assertThat(parser.parseBarcodeInvoiceNumber("11106AB12345678")).isEqualTo("AB-12345678")

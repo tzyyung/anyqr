@@ -87,7 +87,11 @@ class EInvoiceParser @Inject constructor() {
     /** Right QR starts with "**" and contains additional item triples. */
     fun parseRightItems(raw: String): List<EInvoiceItem> {
         if (!raw.startsWith("**")) return emptyList()
-        return raw.substring(2).split(":").chunkedItems()
+        // Some POS emit an extra ":" right after "**" (an empty leading field,
+        // probably 加密驗證資訊3). Without dropping it the 3-field chunking is off
+        // by one and item names land in the qty slot.
+        val fields = raw.substring(2).split(":").dropWhile { it.isBlank() }
+        return fields.chunkedItems()
     }
 
     private fun extractItems(rawLeft: String): List<EInvoiceItem> {
