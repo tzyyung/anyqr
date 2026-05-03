@@ -116,14 +116,16 @@ class ScannerController(
             }
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                // Default 640×480 is too low-res for slim 1D barcodes (e.g. Taiwan
-                // e-invoice CODE_39). 1280×720 reads them reliably without paying
-                // full sensor cost.
+                // Slim 1D barcodes (e.g. Taiwan e-invoice CODE_39) need pixel
+                // density to decode reliably. 1280×720 was missing barcodes
+                // sitting next to the QR pair on a typical receipt held at
+                // arm's length; 1920×1080 reads them while still being light
+                // enough for live analysis.
                 .setResolutionSelector(
                     ResolutionSelector.Builder()
                         .setResolutionStrategy(
                             ResolutionStrategy(
-                                Size(1280, 720),
+                                Size(1920, 1080),
                                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
                             )
                         )

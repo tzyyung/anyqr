@@ -354,7 +354,7 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            "🧾 新式發票",
+                            "🧾 新",
                             style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                         )
@@ -405,32 +405,35 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             if (state.ocrMode) {
                 val hasNumber = state.ocrBatchNumber != null
                 val hasPeriod = state.ocrBatchPeriodCode != null
-                val complete = hasNumber && hasPeriod
-                val bannerColor = when {
-                    complete -> Color(0xFF2E7D32)              // green = ready
-                    hasNumber || hasPeriod -> Color(0xFFFF6F00) // orange = partial
-                    else -> Color(0xFFFFC107)                   // yellow = waiting
-                }
-                val text = when {
-                    complete ->
-                        "✓ 資料完整：${state.ocrBatchNumber} ・ ${formatPeriodLabel(state.ocrBatchPeriodCode!!)} — 點標籤儲存"
-                    hasNumber && !hasPeriod ->
-                        "✓ 號碼 ${state.ocrBatchNumber} / 對準日期…"
-                    !hasNumber && hasPeriod ->
-                        "✓ 期別 ${formatPeriodLabel(state.ocrBatchPeriodCode!!)} / 對準號碼…"
-                    else ->
-                        "舊發票模式 — 對準字軌+8位數字 與 中華民國X年Y-Z月（已 2x 放大）"
-                }
+                // Compact status panel matching the 新式發票 style — just
+                // the icon, "舊", and two component chips.
                 Surface(
-                    color = bannerColor.copy(alpha = 0.95f),
+                    color = Color.Black.copy(alpha = 0.65f),
                     contentColor = Color.White,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 56.dp),
                 ) {
-                    Text(
-                        text,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "🧾 舊",
+                            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        )
+                        ComponentChip(
+                            if (hasNumber) "號碼 ${state.ocrBatchNumber}" else "號碼",
+                            hasNumber,
+                        )
+                        ComponentChip(
+                            if (hasPeriod) formatPeriodLabel(state.ocrBatchPeriodCode!!) else "期別",
+                            hasPeriod,
+                        )
+                    }
                 }
 
                 // Horizontal alignment band: "put the text inside this strip"
