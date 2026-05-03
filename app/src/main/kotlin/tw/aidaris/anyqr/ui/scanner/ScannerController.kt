@@ -64,8 +64,10 @@ class ScannerController(
     @Volatile private var ocrMode: Boolean = false
     private var lastOcrAtNanos: Long = 0L
     private val invoiceNumberPattern = Regex("""\b([A-Z]{2})[\s\-]?(\d{8})\b""")
+    // Year must be exactly 3 digits — current ROC year is 115; "15" or "23" type
+    // 2-digit OCR misreads previously got accepted and produced bogus periods.
     private val periodPattern = Regex(
-        """(?:中華民國|民國)?\s*(\d{2,3})\s*年\s*(\d{1,2})\s*[-－—~～至]\s*(\d{1,2})\s*月"""
+        """(?:中華民國|民國)?\s*(\d{3})\s*年\s*(\d{1,2})\s*[-－—~～至]\s*(\d{1,2})\s*月"""
     )
 
     fun setOcrMode(enabled: Boolean) {
@@ -180,8 +182,17 @@ class ScannerController(
                     val periodCode = periodPattern.find(text)?.let { m ->
                         val rocYear = m.groupValues[1].toIntOrNull()
                         val startMonth = m.groupValues[2].toIntOrNull()
-                        if (rocYear == null || startMonth == null) null
-                        else "%03d%02d".format(rocYear, (startMonth + 1) / 2)
+                        val endMonth = m.groupValues[3].toIntOrNull()
+                        val nowRoc = java.time.LocalDate.now().year - 1911
+                        when {
+                            rocYear == null || startMonth == null || endMonth == null -> null
+                            // Within ~3 years of today; rejects "民國 15 年" type misreads.
+                            rocYear !in (nowRoc - 3)..(nowRoc + 1) -> null
+                            startMonth !in 1..12 -> null
+                            // Periods are bimonthly: end month should be start+1 (e.g. 11-12月).
+                            endMonth != startMonth + 1 -> null
+                            else -> "%03d%02d".format(rocYear, (startMonth + 1) / 2)
+                        }
                     }
                     val matches = invoiceNumberPattern.findAll(text)
                         .map {
