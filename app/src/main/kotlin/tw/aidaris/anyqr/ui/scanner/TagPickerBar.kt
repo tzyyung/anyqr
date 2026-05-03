@@ -39,6 +39,8 @@ fun TagPickerBar(
     onContinueAccumulating: () -> Unit,
     modifier: Modifier = Modifier,
     suggestedTagName: String? = null,
+    completenessLabel: String? = null,
+    completenessStatus: CompletenessStatus = CompletenessStatus.EMPTY,
 ) {
     Surface(
         color = Color.Black.copy(alpha = 0.85f),
@@ -48,10 +50,20 @@ fun TagPickerBar(
         androidx.compose.foundation.layout.Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            Text(
-                text = "累積中：$pendingCount 筆 — 點標籤儲存，或繼續累積",
-                color = Color.White,
-            )
+            // Header line: prefer the BatchCompleteness label (e.g. "新電子發票
+            // — 品項 2/4 (對右 QR 補完)") so the user sees what's missing
+            // before committing. Fall back to a generic count when no label.
+            val header = if (!completenessLabel.isNullOrBlank()) {
+                "$completenessLabel · $pendingCount 筆"
+            } else {
+                "累積中：$pendingCount 筆 — 點標籤儲存，或繼續累積"
+            }
+            val headerColor = when (completenessStatus) {
+                CompletenessStatus.COMPLETE -> Color(0xFF81C784)
+                CompletenessStatus.PARTIAL -> Color(0xFFFFB74D)
+                else -> Color.White
+            }
+            Text(text = header, color = headerColor)
             Spacer(Modifier.size(8.dp))
 
             // Tag chips row

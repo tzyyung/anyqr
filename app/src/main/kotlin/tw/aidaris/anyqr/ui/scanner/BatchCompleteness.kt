@@ -102,7 +102,22 @@ object BatchCompletenessAnalyzer {
             )
         }
 
-        // 4. Default: trivial scan (URL / text / vCard etc). Always complete.
+        // 4. Barcode-only e-invoice batch (CODE_39 with valid invoice format
+        //    but no left QR). Carries the invoice number — useful for lottery —
+        //    but no items / amount / seller. Encourage user to scan the left QR.
+        val barcodeScan = scans.firstOrNull {
+            parser.parseBarcodeInvoiceNumber(it.rawText) != null
+        }
+        if (barcodeScan != null) {
+            val invNum = parser.parseBarcodeInvoiceNumber(barcodeScan.rawText)
+            return BatchCompleteness(
+                CompletenessStatus.PARTIAL,
+                label = "電子發票 $invNum (僅條碼) — 對左 QR 補明細",
+                suggestedTagName = "發票",
+            )
+        }
+
+        // 5. Default: trivial scan (URL / text / vCard etc). Always complete.
         return BatchCompleteness(
             CompletenessStatus.COMPLETE,
             label = if (scans.size == 1) "1 筆" else "${scans.size} 筆",

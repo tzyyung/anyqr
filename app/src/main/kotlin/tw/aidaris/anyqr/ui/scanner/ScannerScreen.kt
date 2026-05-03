@@ -466,6 +466,8 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
                     onContinueAccumulating = viewModel::continueAccumulating,
                     modifier = Modifier.align(Alignment.BottomCenter),
                     suggestedTagName = state.completeness.suggestedTagName,
+                    completenessLabel = state.completeness.label,
+                    completenessStatus = state.completeness.status,
                 )
             }
 
