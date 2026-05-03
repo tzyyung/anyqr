@@ -4,6 +4,15 @@ Personal Android QR / barcode scanner. One app handles many daily scan
 contexts — dining log, transit ticket, paper voucher, e-invoice, URL,
 WiFi, contact card.
 
+<p align="center">
+  <img src="docs/images/scanner-einvoice.png" alt="Scanner mid-batch on a Taiwan e-invoice" width="300">
+</p>
+
+The scanner recognises the codes it captures and gates the batch on
+type-aware rules. The e-invoice panel above shows both QR halves
+detected (`✓左QR ✓右QR`); the bottom chip bar reports completeness and
+suggests the matching tag.
+
 ## Stack
 
 Kotlin · Jetpack Compose · Material 3 · Hilt · CameraX · ML Kit
