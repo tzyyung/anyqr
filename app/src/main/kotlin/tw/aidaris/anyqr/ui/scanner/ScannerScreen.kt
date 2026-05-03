@@ -375,7 +375,9 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
             // chips (左 QR / 右 QR / 條碼) tick green when scanned, gray when
             // missing, so the user can see at a glance what they still need to
             // capture for a full receipt.
-            state.eInvoice?.let { ei ->
+            // Hide the 新 panel while in OCR mode — the 舊 panel takes its
+            // place, the two are mutually exclusive contexts.
+            state.eInvoice?.takeIf { !state.ocrMode }?.let { ei ->
                 Surface(
                     color = Color.Black.copy(alpha = 0.65f),
                     contentColor = Color.White,
