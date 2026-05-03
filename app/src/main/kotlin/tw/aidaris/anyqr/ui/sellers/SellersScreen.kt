@@ -143,7 +143,11 @@ fun SellersScreen(
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("刪除店家「${target.name}」？") },
-            text = { Text("統編 ${target.taxId} 的命名會被移除，未來掃到時會回到只顯示統編。") },
+            text = {
+                Text(
+                    "下次掃到統編 ${target.taxId} 的發票時，會重新自動辨識店名（之前 OCR 誤判時用這個重來）。"
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.delete(target.taxId)

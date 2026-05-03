@@ -138,7 +138,8 @@ class InboxViewModel @Inject constructor(
 
     fun setFilter(f: InboxFilter) { filter.value = f }
 
-    private fun applyFilter(rows: List<InboxRow>, f: InboxFilter): List<InboxRow> = when (f) {
+    @androidx.annotation.VisibleForTesting
+    internal fun applyFilter(rows: List<InboxRow>, f: InboxFilter): List<InboxRow> = when (f) {
         is InboxFilter.All -> rows
         is InboxFilter.Untagged -> rows.filter { it.tags.isEmpty() }
         is InboxFilter.ByTag -> rows.filter { row -> row.tags.any { it.id == f.tagId } }
@@ -338,7 +339,8 @@ class InboxViewModel @Inject constructor(
      *      deduplicated by name.
      * Scans arrive in reverse-chronological order from the DAO.
      */
-    private fun mergeInvoicePairs(
+    @androidx.annotation.VisibleForTesting
+    internal fun mergeInvoicePairs(
         scans: List<ScanEntity>,
         tagsByScan: Map<UUID, List<TagEntity>>,
     ): List<InboxRow> {

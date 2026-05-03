@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,12 +36,15 @@ data class ScanBox(
     val label: String,
 )
 
-/** Words/substrings that often appear on receipts but never as a store name. */
+/** Words/substrings that often appear on receipts but never as a store name.
+ *  Tested as substring match — keep entries unambiguous. Generic words like
+ *  "公司" / "店家" / "發票" deliberately omitted because real store names
+ *  legitimately contain them ("XX股份有限公司", "真心店家"). */
 private val storeNameBlacklist = setOf(
-    "電子發票", "電子發票證明聯", "證明聯", "統一發票", "發票",
+    "電子發票", "電子發票證明聯", "證明聯", "統一發票",
     "收據", "明細", "副本", "備份聯", "存根聯", "更正",
     "感謝光臨", "歡迎光臨", "謝謝光臨", "歡迎再度光臨",
-    "統編", "賣方", "買方", "店家",
+    "統編",
 )
 
 /** Substrings that strongly suggest the line is a *labelled value* (店名：XXX). */
@@ -68,37 +72,46 @@ internal fun extractStoreName(rawText: String): String? {
         .filter { it.isNotBlank() }
         .toList()
 
-    // 1. Top of receipt.
+    // 1. Labelled match — strongest signal, check first. Otherwise top-of-receipt
+    //    pass below would happily return the labelled line uncleaned ("店名：XXX").
+    for (line in lines) {
+        val v = labelledStoreNameRegex.find(line)?.groupValues?.get(1)?.trim()
+            ?.trimEnd('。', '，', '．') ?: continue
+        if (v.length in 2..30 && !looksLikeNumberOrAddressOrDate(v) && v !in storeNameBlacklist) {
+            return v
+        }
+    }
+
+    // 2. Top-of-receipt fallback.
     for ((idx, line) in lines.withIndex()) {
         if (idx >= 5) break
         val cleaned = line.replace(Regex("""\s+"""), "")
         if (cleaned.length !in 2..30) continue
         if (cleaned in storeNameBlacklist) continue
         if (storeNameBlacklist.any { cleaned.contains(it) }) continue
-        if (looksLikeNumberOrAddress(cleaned)) continue
-        val letterCount = cleaned.count { it.isLetter() || it in '一'..'鿿' }
-        if (letterCount < 2) continue
+        // Lines containing a label like "店名：" should never be picked here either —
+        // they carry their value in the labelled-match pass above; if that pass
+        // rejected it, we shouldn't accept the prefixed form here.
+        if (storeNameLabels.any { cleaned.contains(it) }) continue
+        if (looksLikeNumberOrAddressOrDate(cleaned)) continue
+        // Need at least one alphabetic / CJK character so "***" or "12,345" don't
+        // sneak through. "85°C" passes because 'C' is a letter.
+        if (!cleaned.any { it.isLetter() || it in '一'..'鿿' }) continue
         return cleaned
-    }
-
-    // 2. Labelled fallback.
-    for (line in lines) {
-        val v = labelledStoreNameRegex.find(line)?.groupValues?.get(1)?.trim()
-            ?.trimEnd('。', '，', '．') ?: continue
-        if (v.length in 2..30 && !looksLikeNumberOrAddress(v) && v !in storeNameBlacklist) {
-            return v
-        }
     }
     return null
 }
 
-private fun looksLikeNumberOrAddress(s: String): Boolean {
+private fun looksLikeNumberOrAddressOrDate(s: String): Boolean {
     if (s.isEmpty()) return false
     val digitRatio = s.count { it.isDigit() }.toFloat() / s.length
     if (digitRatio > 0.5) return true
     // 路/街/巷/弄/號/樓 with digits → address.
     val addressTokens = setOf('路', '街', '巷', '弄', '號', '樓')
     if (addressTokens.any { s.contains(it) } && s.any { it.isDigit() }) return true
+    // 年/月/期 with digits → "114年09-10月" / "民國 114 年" / 期別 codes.
+    val dateTokens = setOf('年', '月', '期')
+    if (dateTokens.any { s.contains(it) } && s.any { it.isDigit() }) return true
     return false
 }
 
@@ -285,12 +298,26 @@ class ScannerViewModel @Inject constructor(
 
     private fun inCooldown(): Boolean = _state.value.cooldownRemainingMs > 0L
 
-    init {
-        viewModelScope.launch {
-            tagRepo.observeAll().collect { tags ->
-                _state.value = _state.value.copy(tags = tags)
-            }
+    /** Long-running collect on tag changes. Held as a property so tests can
+     *  cancel it before closing their in-memory db, otherwise Room's IO
+     *  threads keep emitting into a closed connection pool and Robolectric
+     *  flakes between runs. */
+    private val tagsCollectJob: Job = viewModelScope.launch {
+        tagRepo.observeAll().collect { tags ->
+            _state.value = _state.value.copy(tags = tags)
         }
+    }
+
+    /** Test-only: cancel every coroutine started by this VM AND wait for them
+     *  to actually finish before returning, so the surrounding test can close
+     *  its db without racing Room IO. cancel() alone is async — Room may still
+     *  be in the middle of a query when the test tries to close the connection
+     *  pool, which causes intermittent SQLiteConnectionPool / temp-dir-cleanup
+     *  failures depending on test ordering. */
+    @androidx.annotation.VisibleForTesting
+    suspend fun closeForTest() {
+        tagsCollectJob.cancelAndJoin()
+        cooldownJob?.cancelAndJoin()
     }
 
     /** Called by the controller for every frame that decoded any barcodes. */

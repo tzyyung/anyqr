@@ -64,31 +64,44 @@ class ScannerViewModelTest {
         }
     }
 
+    /**
+     * Wrap each test body so the VM's long-running collect job and the in-memory
+     * Room db ALWAYS get cleaned up — including when assertions throw. Otherwise
+     * the next test's Dispatchers.setMain races with the previous test's still-
+     * active collect (Room IO threads) and we get sporadic
+     * "Dispatchers.Main is used concurrently" / "SQLiteConnectionPool closed"
+     * failures depending on test ordering.
+     */
+    private fun vmTest(body: suspend (ScannerViewModel, ScanRepository, AnyQrDatabase) -> Unit) =
+        runTest {
+            val (vm, repo, db) = newVm()
+            try {
+                body(vm, repo, db)
+            } finally {
+                vm.closeForTest()
+                db.close()
+            }
+        }
+
     @Test
-    fun firstScanCreatesPendingBatchOfOne() = runTest {
-        val (vm, _, db) = newVm()
+    fun firstScanCreatesPendingBatchOfOne() = vmTest { vm, _, _ ->
         vm.onBarcodes(listOf(DetectedBarcode(BarcodeInput("foo", ScanDecoder.FORMAT_QR_CODE, 1), null)))
         vm.awaitPendingCount(1)
         assertThat(vm.state.value.pendingCount).isEqualTo(1)
         assertThat(vm.state.value.accumulating).isFalse()
-        db.close()
     }
 
     @Test
-    fun secondScanIsIgnoredUntilUserResponds() = runTest {
-        val (vm, _, db) = newVm()
+    fun secondScanIsIgnoredUntilUserResponds() = vmTest { vm, _, _ ->
         vm.onBarcodes(listOf(DetectedBarcode(BarcodeInput("foo", ScanDecoder.FORMAT_QR_CODE, 1), null)))
         vm.awaitPendingCount(1)
         vm.onBarcodes(listOf(DetectedBarcode(BarcodeInput("bar", ScanDecoder.FORMAT_QR_CODE, 1), null)))
-        // Give it a tick — should not increase
         kotlinx.coroutines.yield()
         assertThat(vm.state.value.pendingCount).isEqualTo(1)
-        db.close()
     }
 
     @Test
-    fun continueAccumulatingThenSecondScanAddsToBatch() = runTest {
-        val (vm, _, db) = newVm()
+    fun continueAccumulatingThenSecondScanAddsToBatch() = vmTest { vm, _, _ ->
         vm.onBarcodes(listOf(DetectedBarcode(BarcodeInput("foo", ScanDecoder.FORMAT_QR_CODE, 1), null)))
         vm.awaitPendingCount(1)
         vm.continueAccumulating()
@@ -96,35 +109,29 @@ class ScannerViewModelTest {
         vm.awaitPendingCount(2)
         assertThat(vm.state.value.pendingCount).isEqualTo(2)
         assertThat(vm.state.value.accumulating).isFalse()
-        db.close()
     }
 
     @Test
-    fun duplicateRawWithinBatchIsDeduped() = runTest {
-        val (vm, _, db) = newVm()
+    fun duplicateRawWithinBatchIsDeduped() = vmTest { vm, _, _ ->
         vm.onBarcodes(listOf(DetectedBarcode(BarcodeInput("foo", ScanDecoder.FORMAT_QR_CODE, 1), null)))
         vm.awaitPendingCount(1)
         vm.continueAccumulating()
         vm.onBarcodes(listOf(DetectedBarcode(BarcodeInput("foo", ScanDecoder.FORMAT_QR_CODE, 1), null)))
         kotlinx.coroutines.yield()
         assertThat(vm.state.value.pendingCount).isEqualTo(1)
-        db.close()
     }
 
     @Test
-    fun skipBatchClearsPending() = runTest {
-        val (vm, _, db) = newVm()
+    fun skipBatchClearsPending() = vmTest { vm, _, _ ->
         vm.onBarcodes(listOf(DetectedBarcode(BarcodeInput("foo", ScanDecoder.FORMAT_QR_CODE, 1), null)))
         vm.awaitPendingCount(1)
         vm.skipBatch()
         vm.awaitPendingCount(0)
         assertThat(vm.state.value.pendingCount).isEqualTo(0)
-        db.close()
     }
 
     @Test
-    fun applyTagToBatchClearsPending() = runTest {
-        val (vm, _, db) = newVm()
+    fun applyTagToBatchClearsPending() = vmTest { vm, _, db ->
         val tagRepo = TagRepository(db.tagDao())
         val tagId = tagRepo.create("發票", 0, 0, null)
         vm.onBarcodes(listOf(DetectedBarcode(BarcodeInput("foo", ScanDecoder.FORMAT_QR_CODE, 1), null)))
@@ -135,6 +142,5 @@ class ScannerViewModelTest {
         vm.applyTagToBatch(tagId)
         vm.awaitPendingCount(0)
         assertThat(vm.state.value.pendingCount).isEqualTo(0)
-        db.close()
     }
 }
