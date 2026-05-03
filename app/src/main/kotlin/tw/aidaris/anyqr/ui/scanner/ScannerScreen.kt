@@ -124,6 +124,15 @@ fun ScannerScreen(viewModel: ScannerViewModel = hiltViewModel()) {
         }
     }
 
+    // E-invoice with unknown seller → ask controller for one OCR frame, hand text back.
+    LaunchedEffect(state.pendingSellerLookup?.triggeredAt) {
+        val pending = state.pendingSellerLookup ?: return@LaunchedEffect
+        controller.requestOneShotOcr { text ->
+            viewModel.submitSellerOcrText(pending.taxId, text)
+        }
+        viewModel.consumeSellerLookup()
+    }
+
     var flashVisible by remember { mutableStateOf(false) }
     LaunchedEffect(state.lastFlashAt) {
         if (state.lastFlashAt != 0L) {

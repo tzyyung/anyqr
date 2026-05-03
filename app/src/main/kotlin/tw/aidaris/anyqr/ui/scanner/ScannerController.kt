@@ -63,6 +63,14 @@ class ScannerController(
     private var camera: Camera? = null
     @Volatile private var ocrMode: Boolean = false
     private var lastOcrAtNanos: Long = 0L
+    @Volatile private var pendingOneShotOcr: ((String) -> Unit)? = null
+
+    /** Request that the next ImageAnalysis frame be OCR'd (instead of barcode-scanned).
+     *  [onResult] receives the recognized text. Used to grab a single seller-name
+     *  candidate after an e-invoice scan without flipping into OCR mode. */
+    fun requestOneShotOcr(onResult: (String) -> Unit) {
+        pendingOneShotOcr = onResult
+    }
     private val invoiceNumberPattern = Regex("""\b([A-Z]{2})[\s\-]?(\d{8})\b""")
     // Year must be exactly 3 digits — current ROC year is 115; "15" or "23" type
     // 2-digit OCR misreads previously got accepted and produced bogus periods.
@@ -173,6 +181,18 @@ class ScannerController(
         val rawW = proxy.width
         val rawH = proxy.height
         val img = InputImage.fromMediaImage(media, rotation)
+
+        // One-shot OCR request (e.g. seller-name lookup after e-invoice scan).
+        // Skip a single barcode frame to read text instead.
+        val oneShot = pendingOneShotOcr
+        if (oneShot != null && !ocrMode) {
+            pendingOneShotOcr = null
+            textRecognizer.process(img)
+                .addOnSuccessListener { result -> oneShot(result.text) }
+                .addOnFailureListener { oneShot("") }
+                .addOnCompleteListener { proxy.close() }
+            return
+        }
 
         if (ocrMode) {
             // Throttle OCR to ~one call per 700ms; full text recognition is heavy.

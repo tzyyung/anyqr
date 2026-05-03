@@ -24,6 +24,7 @@ import tw.aidaris.anyqr.data.decode.ScanDecoder
 import tw.aidaris.anyqr.data.files.ScanImageStore
 import tw.aidaris.anyqr.data.prefs.SettingsStore
 import tw.aidaris.anyqr.data.repo.ScanRepository
+import tw.aidaris.anyqr.data.repo.SellerRepository
 import tw.aidaris.anyqr.data.repo.TagRepository
 import java.time.Instant
 import java.util.UUID
@@ -33,6 +34,39 @@ data class ScanBox(
     val left: Float, val top: Float, val right: Float, val bottom: Float,
     val label: String,
 )
+
+/** Words that often appear on receipts but never as a store name on their own. */
+private val storeNameBlacklist = setOf(
+    "電子發票", "電子發票證明聯", "證明聯", "統一發票", "發票",
+    "收據", "明細", "副本", "備份聯", "存根聯",
+    "感謝光臨", "歡迎光臨", "謝謝光臨", "歡迎再度光臨",
+    "統編", "賣方", "買方", "店家", "公司",
+)
+
+/** Best-guess store-name candidate from raw OCR text. Heuristic: the first line
+ *  near the top of the receipt that has Chinese chars, no digits, isn't in the
+ *  generic-receipt blacklist, and is a reasonable length. Returns null if no
+ *  plausible candidate found — caller treats null as "leave seller unnamed". */
+internal fun extractStoreName(rawText: String): String? {
+    if (rawText.isBlank()) return null
+    val hanRange = Regex("[一-鿿]")
+    val lines = rawText.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .take(15)  // company name is always near the top
+        .toList()
+    for (line in lines) {
+        val cleaned = line.replace(Regex("""\s+"""), "")
+        if (cleaned.length !in 2..20) continue
+        if (cleaned.any { it.isDigit() }) continue
+        if (cleaned.any { it == '@' || it == '/' || it == '-' || it == ':' }) continue
+        if (cleaned in storeNameBlacklist) continue
+        if (storeNameBlacklist.any { cleaned.contains(it) }) continue
+        if (!hanRange.containsMatchIn(cleaned)) continue  // need at least one Chinese char
+        return cleaned
+    }
+    return null
+}
 
 data class ScannerUiState(
     val tags: List<TagEntity> = emptyList(),
@@ -73,7 +107,13 @@ data class ScannerUiState(
     /** Set when the just-tagged batch contained a URL — prompts the user to open it.
      *  Cleared when user picks 是 or 否. */
     val pendingUrlOpen: String? = null,
+    /** Set when an e-invoice scan landed with an unknown seller. The screen reads
+     *  this as a one-shot trigger to ask ScannerController for one OCR frame and
+     *  hand the text back via [submitSellerOcrText]. */
+    val pendingSellerLookup: PendingSellerLookup? = null,
 )
+
+data class PendingSellerLookup(val taxId: String, val triggeredAt: Long)
 
 @HiltViewModel
 class ScannerViewModel @Inject constructor(
@@ -84,6 +124,7 @@ class ScannerViewModel @Inject constructor(
     private val imageScanner: ImageScanner,
     private val invoiceOcr: InvoiceOcrService,
     private val eInvoiceParser: EInvoiceParser,
+    private val sellerRepo: SellerRepository,
     private val settings: SettingsStore,
 ) : ViewModel() {
 
@@ -273,6 +314,35 @@ class ScannerViewModel @Inject constructor(
                 todayCount = _state.value.todayCount + 1,
             )
             recomputeCompleteness()
+            maybeTriggerSellerLookup(raw)
+        }
+    }
+
+    /** If [raw] is an e-invoice left QR with a seller we don't have a name for yet,
+     *  flag the screen to do a one-shot OCR so we can suggest a name. */
+    private suspend fun maybeTriggerSellerLookup(raw: String) {
+        val invoice = eInvoiceParser.parseLeft(raw) ?: return
+        val taxId = invoice.sellerTaxId
+        val existing = sellerRepo.byTaxId(taxId)
+        if (existing?.name?.isNotBlank() == true) return  // custom name already exists
+        _state.value = _state.value.copy(
+            pendingSellerLookup = PendingSellerLookup(taxId, System.nanoTime())
+        )
+    }
+
+    /** Called from the screen after a one-shot OCR completes. Parses a candidate
+     *  store name out of [text] and saves it as the seller name *if no custom
+     *  name has been set in the meantime*. */
+    fun submitSellerOcrText(taxId: String, text: String) {
+        val candidate = extractStoreName(text) ?: return
+        viewModelScope.launch {
+            sellerRepo.suggestNameIfAbsent(taxId, candidate)
+        }
+    }
+
+    fun consumeSellerLookup() {
+        if (_state.value.pendingSellerLookup != null) {
+            _state.value = _state.value.copy(pendingSellerLookup = null)
         }
     }
 

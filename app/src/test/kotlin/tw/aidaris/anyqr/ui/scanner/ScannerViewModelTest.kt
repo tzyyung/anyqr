@@ -23,6 +23,7 @@ import tw.aidaris.anyqr.data.decode.BarcodeInput
 import tw.aidaris.anyqr.data.decode.EInvoiceParser
 import tw.aidaris.anyqr.data.decode.ScanDecoder
 import tw.aidaris.anyqr.data.repo.ScanRepository
+import tw.aidaris.anyqr.data.repo.SellerRepository
 import tw.aidaris.anyqr.data.repo.TagRepository
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -47,6 +48,7 @@ class ScannerViewModelTest {
             imageScanner = mockk(relaxed = true),
             invoiceOcr = mockk(relaxed = true),
             eInvoiceParser = EInvoiceParser(),
+            sellerRepo = SellerRepository(db.sellerDao()),
             settings = mockk(relaxed = true) {
                 every { hapticOnCompleteFlow } returns kotlinx.coroutines.flow.flowOf(false)
                 every { soundOnCompleteFlow } returns kotlinx.coroutines.flow.flowOf(false)

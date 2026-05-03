@@ -13,5 +13,10 @@ class SellerRepository @Inject constructor(private val dao: SellerDao) {
     fun observeByTaxId(taxId: String): Flow<SellerEntity?> = dao.observeByTaxId(taxId)
     suspend fun rename(taxId: String, name: String) =
         dao.upsert(SellerEntity(taxId, name, Instant.now()))
+    /** Save [name] only if no custom name is on file yet — protects user-entered names. */
+    suspend fun suggestNameIfAbsent(taxId: String, name: String) {
+        if (dao.byTaxId(taxId)?.name?.isNotBlank() == true) return
+        dao.upsert(SellerEntity(taxId, name, Instant.now()))
+    }
     suspend fun delete(taxId: String) = dao.delete(taxId)
 }
