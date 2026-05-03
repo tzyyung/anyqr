@@ -517,7 +517,7 @@ private fun PeriodPickerDialog(
     )
 }
 
-private fun formatPeriod(code: String): String {
+internal fun formatPeriod(code: String): String {
     if (code.length != 5) return code
     val rocYear = code.substring(0, 3).toIntOrNull() ?: return code
     val period = code.substring(3, 5).toIntOrNull() ?: return code

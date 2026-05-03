@@ -24,6 +24,8 @@ import tw.aidaris.anyqr.data.decode.EInvoiceItem
 import tw.aidaris.anyqr.data.decode.EInvoiceParser
 import tw.aidaris.anyqr.data.export.CsvExporter
 import tw.aidaris.anyqr.data.export.ExportRow
+import tw.aidaris.anyqr.data.lottery.LotteryService
+import tw.aidaris.anyqr.data.lottery.matchInvoice
 import tw.aidaris.anyqr.data.repo.ScanRepository
 import java.time.LocalDate
 import java.time.ZoneId
@@ -47,16 +49,36 @@ data class InboxUiState(
     val message: String? = null,
 )
 
+data class BulkWin(
+    val invoiceNumberWithDash: String,
+    val periodCode: String,
+    val ntdWon: Long,
+    val isPaper: Boolean,
+)
+
+data class BulkLotteryResult(
+    val checking: Boolean = false,
+    val totalEligible: Int = 0,
+    val wins: List<BulkWin> = emptyList(),
+    val totalNtdWon: Long = 0,
+    val errorMessage: String? = null,
+    /** Set to true once a check has finished (success or failure) so the UI can decide to show results. */
+    val finished: Boolean = false,
+)
+
 @HiltViewModel
 class InboxViewModel @Inject constructor(
     private val scanRepo: ScanRepository,
     private val scanTagDao: ScanTagDao,
     private val tagDao: TagDao,
     private val exporter: CsvExporter,
+    private val lotteryService: LotteryService,
     @ApplicationContext private val ctx: Context,
 ) : ViewModel() {
 
     private val selected = MutableStateFlow<Set<UUID>>(emptySet())
+    private val _bulkLottery = MutableStateFlow(BulkLotteryResult())
+    val bulkLottery: StateFlow<BulkLotteryResult> = _bulkLottery.asStateFlow()
 
     val state: StateFlow<InboxUiState> = combine(
         scanRepo.observeAll(),
@@ -104,6 +126,85 @@ class InboxViewModel @Inject constructor(
     /** Replace tags of [scanId] with the given tag (null = 未分類). */
     fun setTagForScan(scanId: UUID, tagId: UUID?) = viewModelScope.launch {
         scanRepo.replaceTags(scanId, tagId, "INBOX_DETAIL_EDIT")
+    }
+
+    /**
+     * Walk every saved scan, find ones that can be checked (e-invoice with date,
+     * or paper invoice with a periodCode), fetch the lottery feed once, and
+     * report all wins in a single pass. Same invoice-number+period only counted once.
+     */
+    fun bulkCheckLottery() {
+        if (_bulkLottery.value.checking) return
+        _bulkLottery.value = BulkLotteryResult(checking = true)
+        viewModelScope.launch {
+            val scans = scanRepo.observeAll().first()
+            val parser = EInvoiceParser()
+            data class Eligible(val numberWithDash: String, val periodCode: String, val isPaper: Boolean)
+            val eligibles = mutableListOf<Eligible>()
+            scans.forEach { s ->
+                val left = parser.parseLeft(s.rawText)
+                if (left != null) {
+                    val parts = left.isoDate.split('-')
+                    if (parts.size == 3) {
+                        val gregYear = parts[0].toIntOrNull()
+                        val month = parts[1].toIntOrNull()
+                        if (gregYear != null && month != null) {
+                            val periodCode = "%03d%02d".format(gregYear - 1911, (month + 1) / 2)
+                            eligibles += Eligible(left.invoiceNumber, periodCode, false)
+                        }
+                    }
+                    return@forEach
+                }
+                if (s.parsedData?.contains("\"kind\":\"paper\"") == true) {
+                    val periodCode = Regex("""\"periodCode\":\"(\d{5})\"""")
+                        .find(s.parsedData ?: "")?.groupValues?.get(1)
+                    if (periodCode != null && s.rawText.length == 10) {
+                        val numDashed = "${s.rawText.substring(0, 2)}-${s.rawText.substring(2)}"
+                        eligibles += Eligible(numDashed, periodCode, true)
+                    }
+                }
+            }
+            val unique = eligibles.distinctBy { it.numberWithDash to it.periodCode }
+            if (unique.isEmpty()) {
+                _bulkLottery.value = BulkLotteryResult(
+                    finished = true,
+                    errorMessage = "沒有可對獎的發票（需要電子發票，或紙本發票要先選好期別）",
+                )
+                return@launch
+            }
+            val periodsResult = runCatching { lotteryService.fetchPeriods() }
+            val periodList = periodsResult.getOrNull()
+            if (periodList == null) {
+                _bulkLottery.value = BulkLotteryResult(
+                    finished = true,
+                    totalEligible = unique.size,
+                    errorMessage = "網路錯誤：${periodsResult.exceptionOrNull()?.message ?: "未知"}",
+                )
+                return@launch
+            }
+            val periodMap = periodList.associateBy { it.period }
+            val wins = mutableListOf<BulkWin>()
+            var totalNtd = 0L
+            unique.forEach { e ->
+                val p = periodMap[e.periodCode] ?: return@forEach
+                val digits = e.numberWithDash.substringAfter('-').filter { it.isDigit() }
+                val ntd = matchInvoice(digits, p)
+                if (ntd > 0) {
+                    wins += BulkWin(e.numberWithDash, e.periodCode, ntd, e.isPaper)
+                    totalNtd += ntd
+                }
+            }
+            _bulkLottery.value = BulkLotteryResult(
+                finished = true,
+                totalEligible = unique.size,
+                wins = wins.sortedByDescending { it.ntdWon },
+                totalNtdWon = totalNtd,
+            )
+        }
+    }
+
+    fun clearBulkLotteryResult() {
+        _bulkLottery.value = BulkLotteryResult()
     }
 
     fun exportAllTo(uri: Uri, onDone: (Boolean, String?) -> Unit) {

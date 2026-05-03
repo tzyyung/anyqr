@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.mockk
 import tw.aidaris.anyqr.data.export.CsvExporter
+import tw.aidaris.anyqr.data.lottery.LotteryService
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,9 @@ class InboxViewModelTest {
         repo.insert(ScanEntity(UUID.randomUUID(), "B", "QR_CODE", "TEXT", null, null, null, false, yesterdayNoon))
 
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val vm = InboxViewModel(repo, db.scanTagDao(), db.tagDao(), CsvExporter(), ctx)
+        val vm = InboxViewModel(
+            repo, db.scanTagDao(), db.tagDao(), CsvExporter(), mockk<LotteryService>(), ctx,
+        )
 
         vm.state.test {
             // First emission is the initial empty state.

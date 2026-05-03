@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -73,6 +74,7 @@ fun InboxScreen(
     onOpenSettings: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val bulkLottery by viewModel.bulkLottery.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     var openScan by remember { mutableStateOf<ScanEntity?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -117,6 +119,12 @@ fun InboxScreen(
                 TopAppBar(
                     title = { Text("收件匣") },
                     actions = {
+                        IconButton(
+                            onClick = viewModel::bulkCheckLottery,
+                            enabled = !bulkLottery.checking,
+                        ) {
+                            Icon(Icons.Filled.EmojiEvents, contentDescription = "一鍵對獎")
+                        }
                         IconButton(onClick = { saveLauncher.launch("anyqr-export.csv") }) {
                             Icon(Icons.Filled.IosShare, contentDescription = "匯出 CSV")
                         }
@@ -205,6 +213,60 @@ fun InboxScreen(
             },
         )
     }
+
+    if (bulkLottery.checking) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("對獎中⋯") },
+            text = { Text("正在向財政部抓取中獎號碼") },
+            confirmButton = {},
+        )
+    } else if (bulkLottery.finished) {
+        AlertDialog(
+            onDismissRequest = viewModel::clearBulkLotteryResult,
+            title = {
+                Text(
+                    when {
+                        bulkLottery.errorMessage != null -> "對獎失敗"
+                        bulkLottery.totalNtdWon > 0 -> "🎉 共中 NT$ ${bulkLottery.totalNtdWon}"
+                        else -> "都沒中獎"
+                    }
+                )
+            },
+            text = {
+                Column {
+                    if (bulkLottery.errorMessage != null) {
+                        Text(bulkLottery.errorMessage!!)
+                    } else {
+                        Text(
+                            "共檢查 ${bulkLottery.totalEligible} 張，中 ${bulkLottery.wins.size} 張",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (bulkLottery.wins.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            bulkLottery.wins.forEach { w ->
+                                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                    Text(
+                                        "${if (w.isPaper) "紙" else "電"} ${w.invoiceNumberWithDash}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        "NT\$ ${w.ntdWon}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::clearBulkLotteryResult) { Text("關閉") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -290,12 +352,27 @@ private fun InboxRowItem(
             val rightItems = remember(scan.rawText) {
                 if (scan.rawText.startsWith("**")) parser.parseRightItems(scan.rawText) else emptyList()
             }
+            val isPaperInvoice = remember(scan.parsedData) {
+                scan.parsedData?.contains("\"kind\":\"paper\"") == true
+            }
+            val paperPeriodCode = remember(scan.parsedData) {
+                if (!isPaperInvoice) null
+                else Regex("""\"periodCode\":\"(\d{5})\"""")
+                    .find(scan.parsedData ?: "")?.groupValues?.get(1)
+            }
 
             val totalItems = (invoice?.items.orEmpty() + row.mergedRightItems).map { it.name }
             val primary = scan.note?.takeIf { it.isNotBlank() } ?: when {
                 invoice != null -> {
                     val itemSuffix = if (totalItems.isNotEmpty()) "　${totalItems.joinToString("、").take(20)}" else ""
                     "電子發票 ${invoice.invoiceNumber}　NT$ ${invoice.totalAmountNtd}$itemSuffix"
+                }
+                isPaperInvoice -> {
+                    val numberDashed = if (scan.rawText.length == 10)
+                        "${scan.rawText.substring(0, 2)}-${scan.rawText.substring(2)}"
+                    else scan.rawText
+                    val periodSuffix = paperPeriodCode?.let { "　${formatPeriod(it)}" } ?: ""
+                    "紙本發票 $numberDashed$periodSuffix"
                 }
                 rightItems.isNotEmpty() ->
                     "電子發票明細：${rightItems.joinToString("、") { it.name }}"
