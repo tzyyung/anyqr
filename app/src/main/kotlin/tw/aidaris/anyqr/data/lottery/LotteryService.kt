@@ -125,35 +125,45 @@ class LotteryService @Inject constructor() {
  */
 fun matchInvoice(invoiceNumberDigits: String, period: LotteryPeriod): Long {
     if (invoiceNumberDigits.length != 8 || !invoiceNumberDigits.all { it.isDigit() }) return 0
+    var best = 0L
     period.tiers.forEach { tier ->
         when (tier.name) {
             "特別獎", "特獎" -> {
-                if (tier.winningNumbers.any { it == invoiceNumberDigits }) return tier.ntd
+                if (tier.winningNumbers.any { it == invoiceNumberDigits }) {
+                    if (tier.ntd > best) best = tier.ntd
+                }
             }
             "頭獎" -> {
+                // 頭獎 carries 3 winning numbers per period. Cascade tail-match
+                // each one (8→3 digits) and keep the LONGEST match across all
+                // three — otherwise a 7-digit tail match against winner #2 is
+                // shadowed if winner #1 happened to match 4 digits first.
+                var bestTail = 0
                 tier.winningNumbers.forEach { winner ->
                     if (winner.length == 8) {
                         val tail = (8 downTo 3).firstOrNull { len ->
                             invoiceNumberDigits.takeLast(len) == winner.takeLast(len)
-                        }
-                        when (tail) {
-                            8 -> return 200_000L
-                            7 -> return 40_000L
-                            6 -> return 10_000L
-                            5 -> return 4_000L
-                            4 -> return 1_000L
-                            3 -> return 200L
-                            else -> {}
-                        }
+                        } ?: 0
+                        if (tail > bestTail) bestTail = tail
                     }
                 }
+                val ntd = when (bestTail) {
+                    8 -> 200_000L
+                    7 -> 40_000L
+                    6 -> 10_000L
+                    5 -> 4_000L
+                    4 -> 1_000L
+                    3 -> 200L
+                    else -> 0L
+                }
+                if (ntd > best) best = ntd
             }
             "增開六獎" -> {
                 if (tier.winningNumbers.any { it.length == 3 && it == invoiceNumberDigits.takeLast(3) }) {
-                    return tier.ntd
+                    if (tier.ntd > best) best = tier.ntd
                 }
             }
         }
     }
-    return 0
+    return best
 }
