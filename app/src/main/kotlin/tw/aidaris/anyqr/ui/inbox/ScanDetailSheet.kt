@@ -59,7 +59,6 @@ fun ScanDetailSheet(
     allTags: List<tw.aidaris.anyqr.data.db.TagEntity> = emptyList(),
     onSetTag: (UUID, UUID?) -> Unit = { _, _ -> },
     sellerVm: SellerLookupViewModel = hiltViewModel(),
-    lotteryVm: LotteryViewModel = hiltViewModel(),
 ) {
     val ctx = LocalContext.current
     var note by remember(scan.id) { mutableStateOf(scan.note ?: "") }
@@ -91,16 +90,6 @@ fun ScanDetailSheet(
                     invoice = combined,
                     sellerName = sellerName,
                     onSellerClick = { renameDialogTaxId = invoice.sellerTaxId },
-                    onLookup = {
-                        runCatching {
-                            ctx.startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://invoice.etax.nat.gov.tw/index.html"),
-                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                    },
                 )
                 if (extraScansInSession.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
@@ -117,13 +106,6 @@ fun ScanDetailSheet(
                         )
                     }
                 }
-
-                // Lottery section
-                Spacer(Modifier.height(8.dp))
-                LotterySection(
-                    invoice = invoice,
-                    vm = lotteryVm,
-                )
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(12.dp))
@@ -143,7 +125,6 @@ fun ScanDetailSheet(
                     number = scan.rawText,
                     periodCode = paperPeriodCode,
                     onSetPeriod = onSetPaperPeriod,
-                    vm = lotteryVm,
                 )
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
@@ -288,7 +269,6 @@ private fun EInvoiceCard(
     invoice: EInvoice,
     sellerName: String?,
     onSellerClick: () -> Unit,
-    onLookup: () -> Unit,
 ) {
     val ntd = NumberFormat.getIntegerInstance(Locale.TAIWAN)
     Surface(
@@ -351,10 +331,6 @@ private fun EInvoiceCard(
                 Spacer(Modifier.height(2.dp))
                 invoice.items.forEach { item -> ItemRow(item, ntd) }
             }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onLookup, modifier = Modifier.fillMaxWidth()) {
-                Text("在財政部網站查發票")
-            }
         }
     }
 }
@@ -406,9 +382,7 @@ private fun PaperInvoiceCard(
     number: String,
     periodCode: String?,
     onSetPeriod: (UUID, String) -> Unit,
-    vm: LotteryViewModel,
 ) {
-    val state by vm.state.collectAsStateWithLifecycle()
     val invoiceWithDash = if (number.length == 10) "${number.substring(0, 2)}-${number.substring(2)}" else number
     var showPeriodPicker by remember { mutableStateOf(false) }
 
@@ -435,24 +409,6 @@ private fun PaperInvoiceCard(
                     color = if (periodCode == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            androidx.compose.material3.OutlinedButton(
-                onClick = {
-                    if (periodCode != null) vm.check(invoiceWithDash, periodCode)
-                    else showPeriodPicker = true
-                },
-                enabled = !state.checking,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                when {
-                    state.checking -> Text("查詢中⋯")
-                    state.ntdWon != null && state.ntdWon!! > 0 -> Text("🎉 中獎 NT$ ${state.ntdWon}")
-                    state.ntdWon != null -> Text("未中獎")
-                    state.errorMessage != null -> Text(state.errorMessage!!)
-                    periodCode == null -> Text("選擇期別 → 對獎")
-                    else -> Text("對統一發票中獎號碼")
-                }
-            }
         }
     }
 
@@ -462,7 +418,6 @@ private fun PaperInvoiceCard(
             onPick = { selectedCode ->
                 onSetPeriod(scanId, selectedCode)
                 showPeriodPicker = false
-                vm.check(invoiceWithDash, selectedCode)
             },
             onDismiss = { showPeriodPicker = false },
         )
@@ -523,46 +478,6 @@ internal fun formatPeriod(code: String): String {
     val period = code.substring(3, 5).toIntOrNull() ?: return code
     val startMonth = period * 2 - 1
     return "民國 $rocYear 年 ${"%02d".format(startMonth)}-${"%02d".format(startMonth + 1)} 月"
-}
-
-@Composable
-private fun LotterySection(
-    invoice: tw.aidaris.anyqr.data.decode.EInvoice,
-    vm: LotteryViewModel,
-) {
-    val state by vm.state.collectAsStateWithLifecycle()
-
-    // Compute period code (民國年期別) from the invoice ISO date.
-    val periodCode = remember(invoice.isoDate) {
-        val parts = invoice.isoDate.split('-')
-        if (parts.size != 3) null
-        else {
-            val gregYear = parts[0].toIntOrNull() ?: return@remember null
-            val month = parts[1].toIntOrNull() ?: return@remember null
-            val rocYear = gregYear - 1911
-            // 1-2月 → 期別 1, 3-4月 → 2, ... 11-12月 → 6
-            // BUT 統一發票公告期別 = 該期的 "結束月"，所以對獎時要用「期別=該月+1再/2」
-            val period = (month + 1) / 2
-            "%03d%02d".format(rocYear, period)
-        }
-    }
-
-    androidx.compose.material3.OutlinedButton(
-        onClick = {
-            if (periodCode != null) vm.check(invoice.invoiceNumber, periodCode)
-        },
-        enabled = !state.checking && periodCode != null,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        when {
-            state.checking -> Text("查詢中⋯")
-            state.ntdWon != null && state.ntdWon!! > 0 ->
-                Text("🎉 中獎 NT$ ${state.ntdWon}")
-            state.ntdWon != null -> Text("未中獎")
-            state.errorMessage != null -> Text(state.errorMessage!!)
-            else -> Text("對統一發票中獎號碼")
-        }
-    }
 }
 
 private fun guessUrl(text: String): String? {
